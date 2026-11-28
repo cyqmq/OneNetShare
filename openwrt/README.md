@@ -59,6 +59,14 @@ sh /usr/lib/onenetshare/setup-capture.sh tun install
 
 若设备 opkg 架构与上表不完全一致，优先改用对应 tar.gz 或自行用 `proxy/scripts/build-ipk.sh` 生成匹配架构的包；不建议盲目 `--force-architecture`。
 
+LuCI 管理页面：
+
+```sh
+opkg install /tmp/luci-app-onenetshare_1.0.0-1_all.ipk
+```
+
+安装后在 LuCI 菜单进入 OneNetShare，可启动/停止/重启服务、安装 REDIRECT/TPROXY/TUN 规则、清理规则、查看平台/进程/捕获状态/日志，并编辑 Portal 白名单。LuCI 包依赖 `onenetshare-hotspot-proxy` 与 `luci-base`，本身也不会自动开启转发规则。
+
 自建 IPK：
 
 ```sh

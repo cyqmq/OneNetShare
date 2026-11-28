@@ -1,0 +1,35 @@
+{
+  "admin/onenetshare": {
+    "title": "OneNetShare",
+    "order": 70,
+    "action": {
+      "type": "firstchild"
+    },
+    "depends": {
+      "acl": ["luci-app-onenetshare"]
+    }
+  },
+  "admin/onenetshare/status": {
+    "title": "状态与操作",
+    "order": 10,
+    "action": {
+      "type": "call",
+      "module": "luci.controller.onenetshare",
+      "function": "action_status"
+    },
+    "depends": {
+      "acl": ["luci-app-onenetshare"]
+    }
+  },
+  "admin/onenetshare/portal": {
+    "title": "Portal 配置",
+    "order": 20,
+    "action": {
+      "type": "cbi",
+      "path": "onenetshare/portal"
+    },
+    "depends": {
+      "acl": ["luci-app-onenetshare"]
+    }
+  }
+}

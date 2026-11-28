@@ -1,0 +1,40 @@
+<%+header%>
+<%
+local function esc(value)
+    local text = tostring(value or "")
+    text = text:gsub("&", "&amp;")
+    text = text:gsub("<", "&lt;")
+    text = text:gsub(">", "&gt;")
+    text = text:gsub('"', "&quot;")
+    return text
+end
+local url = luci.dispatcher.build_url("admin", "onenetshare", "status")
+%>
+<h2>OneNetShare</h2>
+<p>透明代理与 DeviceForge 网关状态。安装本插件不会自动改写转发规则；请确认服务正常后再选择接管模式。</p>
+<form method="post" action="<%=esc(url)%>" style="display:inline-block;margin:0 8px 8px 0;"><input type="hidden" name="action" value="start" /><input class="btn" type="submit" value="启动服务" /></form>
+<form method="post" action="<%=esc(url)%>" style="display:inline-block;margin:0 8px 8px 0;"><input type="hidden" name="action" value="stop" /><input class="btn" type="submit" value="停止服务" /></form>
+<form method="post" action="<%=esc(url)%>" style="display:inline-block;margin:0 8px 8px 0;"><input type="hidden" name="action" value="restart" /><input class="btn" type="submit" value="重启服务" /></form>
+<form method="post" action="<%=esc(url)%>" style="display:inline-block;margin:0 8px 8px 0;"><input type="hidden" name="action" value="rules" /><input class="btn" type="submit" value="安装 REDIRECT 规则" /></form>
+<form method="post" action="<%=esc(url)%>" style="display:inline-block;margin:0 8px 8px 0;"><input type="hidden" name="action" value="tun" /><input class="btn" type="submit" value="安装 TUN" /></form>
+<form method="post" action="<%=esc(url)%>" style="display:inline-block;margin:0 8px 8px 0;"><input type="hidden" name="action" value="tproxy" /><input class="btn" type="submit" value="安装 TPROXY" /></form>
+<form method="post" action="<%=esc(url)%>" style="display:inline-block;margin:0 8px 8px 0;"><input type="hidden" name="action" value="redirect" /><input class="btn" type="submit" value="安装 REDIRECT" /></form>
+<form method="post" action="<%=esc(url)%>" style="display:inline-block;margin:0 8px 8px 0;"><input type="hidden" name="action" value="clear" /><input class="btn" type="submit" value="清理规则" /></form>
+<form method="post" action="<%=esc(url)%>" style="display:inline-block;margin:0 8px 8px 0;"><input type="hidden" name="action" value="counters" /><input class="btn" type="submit" value="清零计数器" /></form>
+<% if action ~= "" then %>
+<h3>上次操作：<%=esc(action)%></h3>
+<pre><%=esc(output)%></pre>
+<% end %>
+<h3>进程</h3>
+<pre><%=esc(process)%></pre>
+<h3>服务状态</h3>
+<pre><%=esc(service)%></pre>
+<h3>平台检测</h3>
+<pre><%=esc(platform)%></pre>
+<h3>捕获规则状态</h3>
+<pre><%=esc(capture)%></pre>
+<h3>代理 API</h3>
+<pre><%=esc(api)%></pre>
+<h3>日志</h3>
+<pre><%=esc(log)%></pre>
+<%+footer%>

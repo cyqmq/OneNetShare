@@ -140,7 +140,7 @@ GOOS=windows GOARCH=386 CGO_ENABLED=0 go build -o build/hotspot-proxy-win-x86.ex
 bash scripts/build-ipk.sh build/ipk
 ```
 
-脚本会生成 x86/x64/ARMv5/ARMv7-A/ARM64/MIPSLE 六个包，架构字段使用常见 opkg 架构名；设备架构不一致时请用 `opkg print-architecture` 核对并调整模板。
+脚本会生成 x86/x64/ARMv5/ARMv7-A/ARM64/MIPSLE 六个代理包，以及 `luci-app-onenetshare_1.0.0-1_all.ipk` LuCI 管理包；架构字段使用常见 opkg 架构名，设备架构不一致时请用 `opkg print-architecture` 核对并调整模板。
 
 ## 配置说明
 

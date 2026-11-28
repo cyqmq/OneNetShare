@@ -90,3 +90,21 @@ while IFS='|' read -r label arch goarch goarm gomips binary_name; do
   tar tzf "$pkg/data.tar.gz" > /dev/null
   printf 'built %s\n' "$name"
 done <<< "$targets"
+
+luci="$WORK/luci"
+luci_data="$luci/data"
+luci_control="$luci/control"
+mkdir -p "$luci_data" "$luci_control"
+cp -R "$PROXY_DIR/ipk/luci/data/." "$luci_data/"
+cp "$PROXY_DIR/ipk/luci/control/control" "$luci_control/control"
+chmod 0644 "$luci_control/control"
+printf '2.0\n' > "$luci/debian-binary"
+tar -czf "$luci/control.tar.gz" -C "$luci_control" .
+tar -czf "$luci/data.tar.gz" -C "$luci_data" .
+name="luci-app-onenetshare_1.0.0-1_all.ipk"
+rm -f "$OUT_DIR/$name"
+(cd "$luci" && ar rc "$OUT_DIR/$name" debian-binary control.tar.gz data.tar.gz)
+ar t "$OUT_DIR/$name" > /dev/null
+tar tzf "$luci/control.tar.gz" > /dev/null
+tar tzf "$luci/data.tar.gz" > /dev/null
+printf 'built %s\n' "$name"
