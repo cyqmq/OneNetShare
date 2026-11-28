@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net.NetworkInformation;
+using Microsoft.Win32;
 using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -50,6 +51,10 @@ namespace WifiHotspot
         private string _activePrivateId;
         private IcsManager.NetworkAdapterInfo _dnsAdapter;
         private IcsManager.AdapterDnsState _dnsRestore;
+        private static int _wlanServiceTouched;
+        private static int _wirelessRadioTouched;
+        private const string WirelessClassKey = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}";
+        private const string SoftwareRadioOffValue = "SoftwareRadioOff";
 
         public static bool IsAdministrator()
         {
@@ -772,6 +777,7 @@ namespace WifiHotspot
                 return false;
             }
 
+            Interlocked.Exchange(ref _wlanServiceTouched, 1);
             if (state == ServiceRuntimeState.Running)
             {
                 var stop = RunCommand("sc", "stop WlanSvc");
@@ -798,6 +804,7 @@ namespace WifiHotspot
             }
             messages.Add(startDetail);
 
+            Interlocked.Exchange(ref _wlanServiceTouched, 0);
             detail = string.Join("\n", messages.ToArray());
             return true;
         }
@@ -882,6 +889,7 @@ namespace WifiHotspot
             {
                 var disable = RunCommand("netsh", string.Format("interface set interface \"{0}\" admin=DISABLED", EscapeArgument(name)));
                 messages.Add("禁用无线网卡 " + name + ": " + disable.Message);
+                if (disable.Success) Interlocked.Exchange(ref _wirelessRadioTouched, 1);
                 Thread.Sleep(1200);
 
                 var enable = RunCommand("netsh", string.Format("interface set interface \"{0}\" admin=ENABLED", EscapeArgument(name)));
@@ -898,6 +906,7 @@ namespace WifiHotspot
             }
 
             detail = string.Join("\n", messages.ToArray());
+            if (allEnabled) Interlocked.Exchange(ref _wirelessRadioTouched, 0);
             return allEnabled;
         }
 
@@ -1152,6 +1161,82 @@ namespace WifiHotspot
             }
 
             return new HotspotResult { Success = true, Message = "热点已启动并开启网络共享。" };
+        }
+
+        public HotspotResult RestoreEnvironmentOnExit()
+        {
+            var messages = new List<string>();
+            bool allOk = true;
+
+            if (Volatile.Read(ref _wlanServiceTouched) != 0)
+            {
+                string serviceDetail;
+                bool serviceOk = EnsureWlanServiceRunning(out serviceDetail);
+                messages.Add(serviceOk ? "WLAN AutoConfig 已恢复: " + serviceDetail : "WLAN AutoConfig 恢复失败: " + serviceDetail);
+                allOk = allOk && serviceOk;
+                if (serviceOk) Interlocked.Exchange(ref _wlanServiceTouched, 0);
+            }
+
+            if (Volatile.Read(ref _wirelessRadioTouched) != 0)
+            {
+                string radioDetail;
+                bool radioOk = RestoreSoftwareRadio(out radioDetail);
+                messages.Add(radioOk ? "无线软开关已恢复: " + radioDetail : "无线软开关恢复失败: " + radioDetail);
+                allOk = allOk && radioOk;
+                if (radioOk) Interlocked.Exchange(ref _wirelessRadioTouched, 0);
+            }
+
+            if (messages.Count == 0)
+                messages.Add("未改动 WLAN 服务或无线软开关，无需恢复。");
+            return new HotspotResult { Success = allOk, Message = string.Join("\n", messages.ToArray()) };
+        }
+
+        private static bool RestoreSoftwareRadio(out string detail)
+        {
+            var messages = new List<string>();
+            bool changed = false;
+            bool allOk = true;
+            try
+            {
+                using (RegistryKey root = Registry.LocalMachine.OpenSubKey(WirelessClassKey, true))
+                {
+                    if (root == null)
+                    {
+                        detail = "未找到无线网卡注册表类键。";
+                        return false;
+                    }
+                    foreach (string name in root.GetSubKeyNames())
+                    {
+                        using (RegistryKey key = root.OpenSubKey(name, true))
+                        {
+                            if (key == null) continue;
+                            object value = key.GetValue(SoftwareRadioOffValue);
+                            int number;
+                            if (value == null || !int.TryParse(value.ToString(), out number) || number != 1) continue;
+                            key.SetValue(SoftwareRadioOffValue, 0, RegistryValueKind.DWord);
+                            changed = true;
+                            messages.Add("已恢复 " + name + " " + SoftwareRadioOffValue + "=0");
+                        }
+                    }
+                }
+
+                foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (nic.NetworkInterfaceType != NetworkInterfaceType.Wireless80211) continue;
+                    if (string.IsNullOrEmpty(nic.Name)) continue;
+                    var enable = RunCommand("netsh", string.Format("interface set interface \"{0}\" admin=ENABLED", EscapeArgument(nic.Name)));
+                    messages.Add("启用无线网卡 " + nic.Name + ": " + enable.Message);
+                    allOk = allOk && enable.Success;
+                }
+            }
+            catch (Exception ex)
+            {
+                allOk = false;
+                messages.Add("恢复无线软开关失败: " + ex.Message);
+            }
+
+            detail = changed || messages.Count > 0 ? string.Join("\n", messages.ToArray()) : "未发现 SoftwareRadioOff=1";
+            return allOk;
         }
 
         public HotspotResult Stop()

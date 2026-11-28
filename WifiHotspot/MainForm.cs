@@ -1074,13 +1074,34 @@ namespace WifiHotspot
         private void MainForm_FormClosing(object sender, FormClosingEventArgs e)
         {
             if (_shuttingDown) return;
+            lblStatus.Text = "正在安全退出，等待后台操作完成...";
+            lblStatus.Refresh();
             _shuttingDown = true;
             timerStatus.Stop();
             timerMonitor.Stop();
-            for (int i = 0; i < 100 && (Volatile.Read(ref _statusBusy) != 0 || Volatile.Read(ref _clientsBusy) != 0); i++)
-                Thread.Sleep(20);
+            for (int i = 0; i < 1800 && BackgroundWorkPending(); i++)
+            {
+                Thread.Sleep(50);
+                if (i % 10 == 0) lblStatus.Refresh();
+            }
+            try
+            {
+                var restore = _manager.RestoreEnvironmentOnExit();
+                if (!restore.Success) System.Diagnostics.Debug.WriteLine(restore.Message);
+            }
+            catch { }
             StopRuntimeComponents(true);
             HotspotTiming.EndSession();
+        }
+
+        private bool BackgroundWorkPending()
+        {
+            return Volatile.Read(ref _statusBusy) != 0 ||
+                   Volatile.Read(ref _clientsBusy) != 0 ||
+                   Volatile.Read(ref _adaptersBusy) != 0 ||
+                   Volatile.Read(ref _diagnosisBusy) != 0 ||
+                   Volatile.Read(ref _environmentBusy) != 0 ||
+                   Volatile.Read(ref _hotspotOperationBusy) != 0;
         }
 
         private string StopRuntimeComponents(bool stopHotspot)
