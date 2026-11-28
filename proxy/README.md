@@ -289,6 +289,10 @@ iptables -t filter -L HOTSPOT_PORTAL -n -v -x
 
 `setup-openwrt.sh status` 同时输出 nat/mangle/filter 计数器与 `HNAT/PPE` 检测；MTK HNAT 启用时若计数器长期为 0，应检查硬件转发绕过，而不是只增加规则。`reset-counters` 用 `-Z` 清零计数器，便于做一次可重复的客户端验证。
 
+### iStoreOS
+
+iStoreOS 可直接使用同一套脚本。先执行 `sh /root/setup-openwrt.sh platform` 查看系统、架构、fw3/fw4 与实际 `iptables` 命令。x86_64 镜像使用 Release 中的 `OneNetShare-openwrt-x64-v1.0.0.tar.gz`（内含 linux-amd64 二进制）；MT7621/MIPSLE 使用 mipsle 包。新版 iStoreOS 若为 fw4/nftables，优先 `sh /root/setup-capture.sh tun install`；TPROXY 不可用时可安装 `iptables-legacy` 并用 `IPTABLES_OVERRIDE=iptables-legacy` 重试。
+
 `/status` 会输出 `version`、`revision`、`pid`、`exe`、`runtime`（`uptime_seconds` / `start_time` / `config_reloads` / `last_reload_age_seconds`）、`generation`、`identity` / `identity_issue`、当前 `ua_preset`、`header_plane`（`local` / `forward` / `captive_scrub` / `leak_scrub`）、`outbound_guard`，以及 `monitor=总开关/TTL/UA/TLS`（GUI 配置另有 `monitor.dns`）、`ua_phone`、`ua_desktop`、`tls`、`alerts`，以及 `dns_embedded`、`dns_cache`、`dns_queries`、`dns_hits`、`dns_misses`、`dns_upstream_ok`、`dns_upstream_err`、`managed_routes`；GUI 用 `generation` 判断 18080 上的进程是否仍是当前配置，不匹配会自动重启该进程。
 
 ### Windows 原型

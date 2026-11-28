@@ -1,22 +1,70 @@
 #!/bin/sh
 
 PORTAL_FILTER_CHAIN="HOTSPOT_PORTAL"
+IPTABLES="${IPTABLES:-iptables}"
+FIREWALL_BACKEND="${FIREWALL_BACKEND:-}"
+
+detect_firewall_backend() {
+    if command -v fw4 >/dev/null 2>&1; then
+        FIREWALL_BACKEND="fw4/nftables"
+    elif command -v fw3 >/dev/null 2>&1; then
+        FIREWALL_BACKEND="fw3/iptables"
+    elif command -v nft >/dev/null 2>&1; then
+        FIREWALL_BACKEND="nftables"
+    else
+        FIREWALL_BACKEND="unknown"
+    fi
+}
+
+detect_iptables() {
+    if [ -n "${IPTABLES_OVERRIDE:-}" ]; then
+        IPTABLES="$IPTABLES_OVERRIDE"
+        return
+    fi
+    detect_firewall_backend
+    if command -v iptables >/dev/null 2>&1 && iptables -t nat -S >/dev/null 2>&1; then
+        IPTABLES="iptables"
+    elif command -v iptables-nft >/dev/null 2>&1 && iptables-nft -t nat -S >/dev/null 2>&1; then
+        IPTABLES="iptables-nft"
+    elif command -v iptables-legacy >/dev/null 2>&1 && iptables-legacy -t nat -S >/dev/null 2>&1; then
+        IPTABLES="iptables-legacy"
+    else
+        IPTABLES="iptables"
+    fi
+}
+
+platform_report() {
+    detect_firewall_backend
+    detect_iptables
+    os_name="$(. /etc/os-release 2>/dev/null && printf '%s %s' "${NAME:-unknown}" "${VERSION_ID:-}")"
+    [ -n "$os_name" ] || os_name="$(cat /etc/istoreos_version 2>/dev/null || cat /etc/openwrt_release 2>/dev/null || echo unknown)"
+    lan_ip="$(uci -q get network.lan.ipaddr 2>/dev/null)"
+    echo "系统: $os_name"
+    echo "内核: $(uname -sr)"
+    echo "架构: $(uname -m)"
+    echo "防火墙: $FIREWALL_BACKEND"
+    echo "iptables: $IPTABLES"
+    echo "LAN: ${lan_ip:-未获取}"
+    echo "TUN: $([ -e /dev/net/tun ] && echo 可用 || echo 不可用)"
+    echo "python3: $(command -v python3 2>/dev/null || echo 未安装)"
+    echo "代理程序: $([ -x /usr/bin/hotspot-proxy ] && echo 已安装 || echo 未安装)"
+}
 
 iptables_insert_unique() {
     table="$1"; chain="$2"; shift 2
-    iptables -t "$table" -C "$chain" "$@" 2>/dev/null || iptables -t "$table" -I "$chain" 1 "$@"
+    "$IPTABLES" -t "$table" -C "$chain" "$@" 2>/dev/null || "$IPTABLES" -t "$table" -I "$chain" 1 "$@"
 }
 
 iptables_append_unique() {
     table="$1"; chain="$2"; shift 2
-    iptables -t "$table" -C "$chain" "$@" 2>/dev/null || iptables -t "$table" -A "$chain" "$@"
+    "$IPTABLES" -t "$table" -C "$chain" "$@" 2>/dev/null || "$IPTABLES" -t "$table" -A "$chain" "$@"
 }
 
 hnat_status() {
     found=""
     [ -d /sys/module/mtk_hnat ] && found="mtk_hnat"
     [ -e /proc/net/hnat ] && found="${found:+$found }/proc/net/hnat"
-    if iptables -t nat -S 2>/dev/null | grep -qi hnat; then
+    if "$IPTABLES" -t nat -S 2>/dev/null | grep -qi hnat; then
         found="${found:+$found }nat-hnat-target"
     fi
     if [ -n "$found" ]; then
@@ -29,16 +77,16 @@ hnat_status() {
 capture_counter_status() {
     for spec in "nat HOTSPOT_PROXY" "mangle HOTSPOT_TPROXY" "filter HOTSPOT_PORTAL"; do
         set -- $spec
-        echo "iptables $1 $2 计数器:"
-        iptables -t "$1" -L "$2" -n -v -x 2>/dev/null || echo "未安装"
+        echo "$IPTABLES $1 $2 计数器:"
+        "$IPTABLES" -t "$1" -L "$2" -n -v -x 2>/dev/null || echo "未安装"
     done
     hnat_status
 }
 
 reset_capture_counters() {
-    iptables -t nat -Z HOTSPOT_PROXY 2>/dev/null
-    iptables -t mangle -Z HOTSPOT_TPROXY 2>/dev/null
-    iptables -t filter -Z HOTSPOT_PORTAL 2>/dev/null
+    "$IPTABLES" -t nat -Z HOTSPOT_PROXY 2>/dev/null
+    "$IPTABLES" -t mangle -Z HOTSPOT_TPROXY 2>/dev/null
+    "$IPTABLES" -t filter -Z HOTSPOT_PORTAL 2>/dev/null
     echo "捕获计数器已清零"
 }
 
@@ -78,8 +126,8 @@ portal_mangle_returns() {
 
 install_portal_rules() {
     ips="$(portal_ips)"
-    iptables -t filter -N "$PORTAL_FILTER_CHAIN" 2>/dev/null
-    iptables -t filter -F "$PORTAL_FILTER_CHAIN"
+    "$IPTABLES" -t filter -N "$PORTAL_FILTER_CHAIN" 2>/dev/null
+    "$IPTABLES" -t filter -F "$PORTAL_FILTER_CHAIN"
     for ip in $ips; do
         iptables_append_unique filter "$PORTAL_FILTER_CHAIN" -d "$ip" -j DROP
         iptables_append_unique filter "$PORTAL_FILTER_CHAIN" -s "$ip" -j DROP
@@ -89,23 +137,25 @@ install_portal_rules() {
 }
 
 remove_portal_rules() {
-    iptables -t filter -D FORWARD -j "$PORTAL_FILTER_CHAIN" 2>/dev/null
-    iptables -t filter -F "$PORTAL_FILTER_CHAIN" 2>/dev/null
-    iptables -t filter -X "$PORTAL_FILTER_CHAIN" 2>/dev/null
+    "$IPTABLES" -t filter -D FORWARD -j "$PORTAL_FILTER_CHAIN" 2>/dev/null
+    "$IPTABLES" -t filter -F "$PORTAL_FILTER_CHAIN" 2>/dev/null
+    "$IPTABLES" -t filter -X "$PORTAL_FILTER_CHAIN" 2>/dev/null
     echo "portal 封堵已移除"
 }
 
 portal_block_status() {
     echo "portal IP: $(portal_ips)"
-    iptables -t filter -L "$PORTAL_FILTER_CHAIN" -n -v 2>/dev/null || echo "portal 封堵规则未安装"
+    "$IPTABLES" -t filter -L "$PORTAL_FILTER_CHAIN" -n -v 2>/dev/null || echo "portal 封堵规则未安装"
 }
 
 if [ -z "$PORTAL_BLOCK_NO_AUTORUN" ]; then
+    detect_iptables
     case "$1" in
         install) install_portal_rules ;;
         uninstall) remove_portal_rules ;;
         status) portal_block_status; capture_counter_status ;;
         reset-counters) reset_capture_counters ;;
-        *) echo "用法: $0 {install|uninstall|status|reset-counters}" ;;
+        platform) platform_report ;;
+        *) echo "用法: $0 {install|uninstall|status|reset-counters|platform}" ;;
     esac
 fi

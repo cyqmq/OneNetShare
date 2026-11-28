@@ -15,6 +15,30 @@
 | `etc/nftables.d/50-ttl-normalize.nft` | fw4 静态 include 片段（持久化，随 fw4 reload 生效） |
 | `etc/uci-defaults/99-ttl-normalize` | 首次启动写入 UCI 默认配置（TTL=64，禁用为 0） |
 
+## iStoreOS 适配
+
+iStoreOS 是 OpenWrt 衍生系统，花生壳脚本沿用 UCI/procd/iptables 体系，但新版可能使用 fw4/nftables。部署前先执行：
+
+```sh
+sh setup-openwrt.sh platform
+```
+
+输出会显示系统版本、内核、架构、防火墙后端、实际使用的 `iptables` 命令、LAN 段、TUN 与 python3 状态。推荐选择：
+
+| 设备架构 | Release 资产 |
+|----------|--------------|
+| x86 / i586 | `OneNetShare-openwrt-x86-v1.0.0.tar.gz` |
+| x86_64 / amd64（多数 iStoreOS x86 镜像） | `OneNetShare-openwrt-x64-v1.0.0.tar.gz` |
+| MT7621 / MIPSLE | `OneNetShare-openwrt-mipsle-v1.0.0.tar.gz` |
+
+接管模式优先使用 TUN：
+
+```sh
+sh setup-capture.sh tun install
+```
+
+若 `platform` 显示 firewall 为 `fw4/nftables` 且 `iptables` 为 `iptables-nft`，TPROXY 目标可能不可用；优先改用 TUN，或安装 `iptables-legacy` 后用 `IPTABLES_OVERRIDE=iptables-legacy sh setup-capture.sh tproxy install`。
+
 ## 部署方式
 
 ### 方式 A：主脚本 + UCI 配置（推荐，TTL 可动态配置）

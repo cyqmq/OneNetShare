@@ -16,6 +16,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PORTAL_BLOCK_NO_AUTORUN=1
 . "$SCRIPT_DIR/portal-block.sh"
 unset PORTAL_BLOCK_NO_AUTORUN
+detect_iptables
 
 install_tun() {
     # 加载 tun 模块
@@ -77,8 +78,8 @@ EOF
 
 install_tproxy() {
     # mangle TPROXY 规则
-    iptables -t mangle -N HOTSPOT_TPROXY 2>/dev/null
-    iptables -t mangle -F HOTSPOT_TPROXY
+    "$IPTABLES" -t mangle -N HOTSPOT_TPROXY 2>/dev/null
+    "$IPTABLES" -t mangle -F HOTSPOT_TPROXY
 
     portal_mangle_returns
     iptables_append_unique mangle HOTSPOT_TPROXY -d "$LAN_NET" -j RETURN
@@ -97,6 +98,7 @@ install_tproxy() {
 
 install_redirect() {
     sh "$(dirname "$0")/setup-openwrt.sh" install
+    "$IPTABLES" -t nat -N HOTSPOT_PROXY 2>/dev/null
     iptables_insert_unique nat HOTSPOT_PROXY -d 127.0.0.0/8 -j RETURN
     iptables_append_unique nat HOTSPOT_PROXY -p udp --dport 53 -j REDIRECT --to-ports 18053
     iptables_append_unique nat HOTSPOT_PROXY -p udp --dport 123 -j REDIRECT --to-ports 18123
@@ -108,9 +110,9 @@ install_redirect() {
 uninstall() {
     /etc/init.d/hotspot-proxy stop 2>/dev/null
     /etc/init.d/hotspot-proxy disable 2>/dev/null
-    iptables -t mangle -D PREROUTING -j HOTSPOT_TPROXY 2>/dev/null
-    iptables -t mangle -F HOTSPOT_TPROXY 2>/dev/null
-    iptables -t mangle -X HOTSPOT_TPROXY 2>/dev/null
+    "$IPTABLES" -t mangle -D PREROUTING -j HOTSPOT_TPROXY 2>/dev/null
+    "$IPTABLES" -t mangle -F HOTSPOT_TPROXY 2>/dev/null
+    "$IPTABLES" -t mangle -X HOTSPOT_TPROXY 2>/dev/null
     ip rule del fwmark 0x1 lookup 100 2>/dev/null
     ip route del local 0.0.0.0/0 dev lo table 100 2>/dev/null
     ip rule del pref 200 lookup 101 2>/dev/null
@@ -123,6 +125,7 @@ uninstall() {
 
 case "$ACTION" in
     install)
+        platform_report
         case "$MODE" in
             tun)      install_tun ;;
             tproxy)   install_tproxy ;;
@@ -133,5 +136,6 @@ case "$ACTION" in
     uninstall) uninstall ;;
     status) sh "$(dirname "$0")/setup-openwrt.sh" status ;;
     reset-counters) reset_capture_counters ;;
-    *) echo "用法: $0 {tun|tproxy|redirect} {install|uninstall|status|reset-counters}" ;;
+    platform) platform_report ;;
+    *) echo "用法: $0 {tun|tproxy|redirect} {install|uninstall|status|reset-counters|platform}" ;;
 esac

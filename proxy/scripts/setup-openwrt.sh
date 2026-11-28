@@ -12,10 +12,11 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PORTAL_BLOCK_NO_AUTORUN=1
 . "$SCRIPT_DIR/portal-block.sh"
 unset PORTAL_BLOCK_NO_AUTORUN
+detect_iptables
 
 install_rules() {
-    iptables -t nat -N HOTSPOT_PROXY 2>/dev/null
-    iptables -t nat -F HOTSPOT_PROXY
+    "$IPTABLES" -t nat -N HOTSPOT_PROXY 2>/dev/null
+    "$IPTABLES" -t nat -F HOTSPOT_PROXY
 
     portal_nat_returns
     iptables_append_unique nat HOTSPOT_PROXY -d 127.0.0.0/8 -j RETURN
@@ -24,15 +25,15 @@ install_rules() {
     iptables_insert_unique nat PREROUTING -s "$LAN_NET" -p tcp -j HOTSPOT_PROXY
     install_portal_rules
 
-    echo "iptables REDIRECT 规则已安装 (LAN=$LAN_NET)"
+    echo "$IPTABLES REDIRECT 规则已安装 (LAN=$LAN_NET)"
 }
 
 remove_rules() {
-    iptables -t nat -D PREROUTING -s "$LAN_NET" -p tcp -j HOTSPOT_PROXY 2>/dev/null
-    iptables -t nat -F HOTSPOT_PROXY 2>/dev/null
-    iptables -t nat -X HOTSPOT_PROXY 2>/dev/null
+    "$IPTABLES" -t nat -D PREROUTING -s "$LAN_NET" -p tcp -j HOTSPOT_PROXY 2>/dev/null
+    "$IPTABLES" -t nat -F HOTSPOT_PROXY 2>/dev/null
+    "$IPTABLES" -t nat -X HOTSPOT_PROXY 2>/dev/null
     remove_portal_rules
-    echo "iptables REDIRECT 规则已移除"
+    echo "$IPTABLES REDIRECT 规则已移除"
 }
 
 install_service() {
@@ -62,6 +63,7 @@ EOF
 
 case "$1" in
     install)
+        platform_report
         install_service
         install_rules
         /etc/init.d/hotspot-proxy start
@@ -85,7 +87,10 @@ case "$1" in
     reset-counters)
         reset_capture_counters
         ;;
+    platform)
+        platform_report
+        ;;
     *)
-        echo "用法: $0 {install|uninstall|rules-only|status|reset-counters}"
+        echo "用法: $0 {install|uninstall|rules-only|status|reset-counters|platform}"
         ;;
 esac

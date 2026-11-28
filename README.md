@@ -1,14 +1,14 @@
-# WiFi 热点共享工具 (Windows x86 / OpenWrt)
+# WiFi 热点共享工具 (Windows x86 / OpenWrt / iStoreOS)
 
-基于 C# / WinForms (.NET Framework 4.8) 的 Windows 10/11 x86 热点共享程序（原型验证），最终移植目标为 OpenWrt。
+基于 C# / WinForms (.NET Framework 4.8) 的 Windows 10/11 x86 热点共享程序（原型验证），最终移植目标为 OpenWrt / iStoreOS。
 
 - Windows 原型：创建 WiFi 热点 + ICS 共享
-- OpenWrt 目标：TTL/Hop Limit 出口归一化 → 详见 [`openwrt/README.md`](openwrt/README.md)
+- OpenWrt / iStoreOS 目标：TTL/Hop Limit 出口归一化 → 详见 [`openwrt/README.md`](openwrt/README.md)
 - 透明代理 + DeviceForge → 详见 [`proxy/README.md`](proxy/README.md)
 
-## Windows 与 OpenWrt 功能差异
+## Windows 与 OpenWrt / iStoreOS 功能差异
 
-| 能力 | Windows x86 | OpenWrt |
+| 能力 | Windows x86 | OpenWrt / iStoreOS |
 |------|-------------|---------|
 | WinForms 热点/ICS 原型 | ✅ | ❌ |
 | HTTP Header 画像 | ✅（forward 代理） | ✅（透明代理） |
@@ -44,7 +44,7 @@
 - 可选出站封堵：默认关闭；启用后在热点转发层丢弃 QUIC UDP443、DoT 853、LLMNR 5355、WS-D 3702、广播/组播等，并输出丢弃计数；全局 TUN 模式由代理层执行，ICS 模式由 WinDivert 执行。规则与验证步骤见 [`docs/校园网防共享调研与验证.md`](docs/校园网防共享调研与验证.md)
 - Captive 探针 Header 清理：HTTP 探测请求清除 `Referer`、`Origin`、`Accept*`、`Sec-Fetch-*`、`Priority`、`Upgrade-Insecure-Requests`，并把本机代理探针与 LAN/TUN 转发请求分别计数；`/status` 输出 `header_plane=local=... forward=... captive_scrub=... leak_scrub=...`，GUI 一键测试显示本机/转发两平面证据
 - 会话计时与运行时证据：GUI 显示最近热点启动耗时、停止时显示最近在线时长；代理 `/status` 输出 `runtime=uptime_seconds=... start_time=... config_reloads=... last_reload_age_seconds=...`
-- OpenWrt 运维：init 脚本改为 procd `respawn` watchdog，安装规则幂等，脚本提供 `status`/`reset-counters`，输出 nat/mangle/filter 计数器并检测 MTK HNAT/PPE 绕过风险
+- OpenWrt / iStoreOS 运维：init 脚本改为 procd `respawn` watchdog，安装规则幂等，脚本提供 `platform`/`status`/`reset-counters`，自动识别 fw3/fw4 与 `iptables`/`iptables-nft`/`iptables-legacy`，输出 nat/mangle/filter 计数器并检测 MTK HNAT/PPE 绕过风险；Release 另附 x86_64 资产适配 iStoreOS x86 镜像
 - 新版控制台 UI：左侧导航栏只放页面入口（仪表盘/热点配置/功能开关/运行监控/代理设置/环境检测）；顶栏缩为全局状态条；诊断报告作为仪表盘操作，不再占用侧边栏
 - 仪表盘：提供启动/停止/刷新/诊断操作，指标卡可点击跳转到对应页面，异常与功能状态可点击跳到功能开关，并显示实时设备预览和最近刷新时间
 - 环境检测页：后台检查管理员权限、系统/进程位数、WlanSvc/ICS 服务、WinRT 与承载网络支持、网卡、代理与防护组件运行状态，按“现象/修改路径”列出问题并可打开完整诊断报告
