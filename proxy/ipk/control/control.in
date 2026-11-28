@@ -1,0 +1,12 @@
+Package: onenetshare-hotspot-proxy
+Version: 1.0.0-1
+Architecture: @ARCH@
+Depends: libc
+Section: net
+Category: Network
+Priority: optional
+Maintainer: OneNetShare
+Description: Transparent proxy and DeviceForge gateway tool
+ Go-based transparent proxy with HTTP header profiling, HTTPS blind
+ tunnel, DNS/NTP/mDNS/DHCP normalization, portal blocking and
+ optional REDIRECT/TPROXY/TUN capture for OpenWrt and iStoreOS.

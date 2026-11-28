@@ -1,0 +1,4 @@
+#!/bin/sh
+[ -n "$IPKG_INSTROOT" ] && exit 0
+rm -f /etc/hotspot-proxy/managedroutes.state.json /etc/hotspot-proxy/config.json.bak
+exit 0

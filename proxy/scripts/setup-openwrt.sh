@@ -38,9 +38,20 @@ remove_rules() {
 
 install_service() {
     mkdir -p "$CONF_DIR"
-    cp ./config.json "$CONF_DIR/config.json"
-    cp ./hotspot-proxy "$BIN"
-    chmod +x "$BIN"
+    if [ -f "$CONF_DIR/config.json" ]; then
+        echo "配置已存在，保留 $CONF_DIR/config.json"
+    else
+        cp ./config.json "$CONF_DIR/config.json" || return 1
+    fi
+    if [ -x "$BIN" ]; then
+        echo "程序已存在，保留 $BIN"
+    else
+        cp ./hotspot-proxy "$BIN" || return 1
+        chmod +x "$BIN"
+    fi
+    if [ -x /etc/init.d/hotspot-proxy ]; then
+        echo "服务已存在，保留 /etc/init.d/hotspot-proxy"
+    else
     cat > /etc/init.d/hotspot-proxy <<'EOF'
 #!/bin/sh /etc/rc.common
 START=96
@@ -57,6 +68,7 @@ start_service() {
 }
 EOF
     chmod +x /etc/init.d/hotspot-proxy
+    fi
     /etc/init.d/hotspot-proxy enable
     echo "服务已安装并启用"
 }
@@ -71,8 +83,10 @@ case "$1" in
     uninstall)
         /etc/init.d/hotspot-proxy stop 2>/dev/null
         /etc/init.d/hotspot-proxy disable 2>/dev/null
-        rm -f /etc/init.d/hotspot-proxy "$BIN"
-        rm -rf "$CONF_DIR"
+        if [ "${PACKAGE_MANAGED:-0}" != "1" ]; then
+            rm -f /etc/init.d/hotspot-proxy "$BIN"
+            rm -rf "$CONF_DIR"
+        fi
         remove_rules
         ;;
     rules-only)

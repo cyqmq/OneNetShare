@@ -1,0 +1,4 @@
+config hotspot-proxy 'portal'
+	option primary_ip ''
+	option secondary_ip ''
+	option ips ''

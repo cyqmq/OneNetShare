@@ -34,6 +34,38 @@ sh setup-openwrt.sh platform
 | ARM64 / AArch64 | `OneNetShare-openwrt-arm64-v1.0.0.tar.gz` |
 | MT7621 / MIPSLE | `OneNetShare-openwrt-mipsle-v1.0.0.tar.gz` |
 
+### IPK 安装（推荐）
+
+Release 同时提供 opkg 包，按 `opkg print-architecture` 输出选择：
+
+| opkg 架构 | IPK 资产 |
+|-----------|----------|
+| `i386_pentium4` | `onenetshare-hotspot-proxy_1.0.0-1_i386_pentium4.ipk` |
+| `x86_64` | `onenetshare-hotspot-proxy_1.0.0-1_x86_64.ipk` |
+| `arm_arm926ej-s` | `onenetshare-hotspot-proxy_1.0.0-1_arm_arm926ej-s.ipk` |
+| `arm_cortex-a7_neon-vfpv4` | `onenetshare-hotspot-proxy_1.0.0-1_arm_cortex-a7_neon-vfpv4.ipk` |
+| `aarch64_cortex-a53` | `onenetshare-hotspot-proxy_1.0.0-1_aarch64_cortex-a53.ipk` |
+| `mipsel_24kc` | `onenetshare-hotspot-proxy_1.0.0-1_mipsel_24kc.ipk` |
+
+安装后只放置文件并启用 procd 服务，不会自动改写转发规则：
+
+```sh
+opkg print-architecture
+opkg install /tmp/onenetshare-hotspot-proxy_1.0.0-1_<arch>.ipk
+/etc/init.d/hotspot-proxy enable
+sh /usr/lib/onenetshare/setup-openwrt.sh platform
+sh /usr/lib/onenetshare/setup-capture.sh tun install
+```
+
+若设备 opkg 架构与上表不完全一致，优先改用对应 tar.gz 或自行用 `proxy/scripts/build-ipk.sh` 生成匹配架构的包；不建议盲目 `--force-architecture`。
+
+自建 IPK：
+
+```sh
+cd proxy
+bash scripts/build-ipk.sh /tmp/onenetshare-ipk
+```
+
 接管模式优先使用 TUN：
 
 ```sh

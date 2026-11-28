@@ -1,0 +1,6 @@
+#!/bin/sh
+[ -n "$IPKG_INSTROOT" ] && exit 0
+/etc/init.d/hotspot-proxy stop >/dev/null 2>&1
+PACKAGE_MANAGED=1 sh /usr/lib/onenetshare/setup-openwrt.sh uninstall >/dev/null 2>&1
+PACKAGE_MANAGED=1 sh /usr/lib/onenetshare/setup-capture.sh tun uninstall >/dev/null 2>&1
+exit 0

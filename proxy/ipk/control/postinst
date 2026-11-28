@@ -1,0 +1,8 @@
+#!/bin/sh
+[ -n "$IPKG_INSTROOT" ] && exit 0
+mkdir -p /etc/hotspot-proxy
+chmod 0755 /usr/bin/hotspot-proxy /etc/init.d/hotspot-proxy
+chmod 0755 /usr/lib/onenetshare/setup-openwrt.sh /usr/lib/onenetshare/setup-capture.sh /usr/lib/onenetshare/portal-block.sh
+chmod 0755 /usr/bin/ttl-normalize.sh /etc/uci-defaults/99-ttl-normalize 2>/dev/null
+/etc/init.d/hotspot-proxy enable
+exit 0

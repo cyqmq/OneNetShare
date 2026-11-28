@@ -95,7 +95,9 @@ winx86-hotspot/
     ├── cmd/hotspot-proxy/
     ├── internal/
     ├── configs/config.json
+    ├── ipk/                         # opkg/IPK 打包模板
     ├── scripts/
+    │   └── build-ipk.sh             # 生成多架构 IPK
     └── README.md
 ```
 

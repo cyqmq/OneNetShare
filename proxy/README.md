@@ -105,7 +105,9 @@ proxy/
 │   └── version/
 ├── configs/config.json             # 规则配置示例
 ├── configs/managedroutes.json      # Windows 管理路由策略示例（默认禁用）
+├── ipk/                            # opkg/IPK 打包模板
 ├── scripts/
+│   ├── build-ipk.sh                # 多架构 IPK 构建脚本
 │   ├── setup-openwrt.sh
 │   └── run-windows.bat
 └── build/                          # 交叉编译产物
@@ -131,6 +133,14 @@ GOOS=linux GOARCH=mipsle CGO_ENABLED=0 go build -o build/hotspot-proxy-openwrt-m
 # Windows x86
 GOOS=windows GOARCH=386 CGO_ENABLED=0 go build -o build/hotspot-proxy-win-x86.exe ./cmd/hotspot-proxy
 ```
+
+生成 iStoreOS/OpenWrt opkg IPK：
+
+```sh
+bash scripts/build-ipk.sh build/ipk
+```
+
+脚本会生成 x86/x64/ARMv5/ARMv7-A/ARM64/MIPSLE 六个包，架构字段使用常见 opkg 架构名；设备架构不一致时请用 `opkg print-architecture` 核对并调整模板。
 
 ## 配置说明
 
