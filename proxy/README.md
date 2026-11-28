@@ -120,6 +120,12 @@ cd proxy
 go build -o hotspot-proxy ./cmd/hotspot-proxy
 # OpenWrt x86
 GOOS=linux GOARCH=386 CGO_ENABLED=0 go build -o build/hotspot-proxy-openwrt-x86 ./cmd/hotspot-proxy
+# OpenWrt / iStoreOS x86_64
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o build/hotspot-proxy-openwrt-x64 ./cmd/hotspot-proxy
+# OpenWrt ARMv5 / ARMv7-A / ARM64
+GOOS=linux GOARCH=arm GOARM=5 CGO_ENABLED=0 go build -o build/hotspot-proxy-openwrt-armv5 ./cmd/hotspot-proxy
+GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -o build/hotspot-proxy-openwrt-armv7 ./cmd/hotspot-proxy
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o build/hotspot-proxy-openwrt-arm64 ./cmd/hotspot-proxy
 # OpenWrt MIPSLE (MT7621 等)
 GOOS=linux GOARCH=mipsle CGO_ENABLED=0 go build -o build/hotspot-proxy-openwrt-mipsle ./cmd/hotspot-proxy
 # Windows x86
@@ -291,7 +297,7 @@ iptables -t filter -L HOTSPOT_PORTAL -n -v -x
 
 ### iStoreOS
 
-iStoreOS 可直接使用同一套脚本。先执行 `sh /root/setup-openwrt.sh platform` 查看系统、架构、fw3/fw4 与实际 `iptables` 命令。x86_64 镜像使用 Release 中的 `OneNetShare-openwrt-x64-v1.0.0.tar.gz`（内含 linux-amd64 二进制）；MT7621/MIPSLE 使用 mipsle 包。新版 iStoreOS 若为 fw4/nftables，优先 `sh /root/setup-capture.sh tun install`；TPROXY 不可用时可安装 `iptables-legacy` 并用 `IPTABLES_OVERRIDE=iptables-legacy` 重试。
+iStoreOS 可直接使用同一套脚本。先执行 `sh /root/setup-openwrt.sh platform` 查看系统、架构、fw3/fw4 与实际 `iptables` 命令。x86_64 镜像使用 Release 中的 `OneNetShare-openwrt-x64-v1.0.0.tar.gz`；ARMv5/ARMv7-A/ARM64 分别使用 `openwrt-armv5` / `openwrt-armv7` / `openwrt-arm64` 包；MT7621/MIPSLE 使用 mipsle 包。新版 iStoreOS 若为 fw4/nftables，优先 `sh /root/setup-capture.sh tun install`；TPROXY 不可用时可安装 `iptables-legacy` 并用 `IPTABLES_OVERRIDE=iptables-legacy` 重试。
 
 `/status` 会输出 `version`、`revision`、`pid`、`exe`、`runtime`（`uptime_seconds` / `start_time` / `config_reloads` / `last_reload_age_seconds`）、`generation`、`identity` / `identity_issue`、当前 `ua_preset`、`header_plane`（`local` / `forward` / `captive_scrub` / `leak_scrub`）、`outbound_guard`，以及 `monitor=总开关/TTL/UA/TLS`（GUI 配置另有 `monitor.dns`）、`ua_phone`、`ua_desktop`、`tls`、`alerts`，以及 `dns_embedded`、`dns_cache`、`dns_queries`、`dns_hits`、`dns_misses`、`dns_upstream_ok`、`dns_upstream_err`、`managed_routes`；GUI 用 `generation` 判断 18080 上的进程是否仍是当前配置，不匹配会自动重启该进程。
 

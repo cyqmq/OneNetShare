@@ -17,7 +17,7 @@
 
 ## iStoreOS 适配
 
-iStoreOS 是 OpenWrt 衍生系统，花生壳脚本沿用 UCI/procd/iptables 体系，但新版可能使用 fw4/nftables。部署前先执行：
+iStoreOS 是 OpenWrt 衍生系统，部署脚本沿用 UCI/procd/iptables 体系，但新版可能使用 fw4/nftables。部署前先执行：
 
 ```sh
 sh setup-openwrt.sh platform
@@ -29,6 +29,9 @@ sh setup-openwrt.sh platform
 |----------|--------------|
 | x86 / i586 | `OneNetShare-openwrt-x86-v1.0.0.tar.gz` |
 | x86_64 / amd64（多数 iStoreOS x86 镜像） | `OneNetShare-openwrt-x64-v1.0.0.tar.gz` |
+| ARMv5 / ARM926 | `OneNetShare-openwrt-armv5-v1.0.0.tar.gz` |
+| ARMv7-A | `OneNetShare-openwrt-armv7-v1.0.0.tar.gz` |
+| ARM64 / AArch64 | `OneNetShare-openwrt-arm64-v1.0.0.tar.gz` |
 | MT7621 / MIPSLE | `OneNetShare-openwrt-mipsle-v1.0.0.tar.gz` |
 
 接管模式优先使用 TUN：
