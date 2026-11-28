@@ -1,7 +1,7 @@
 Package: onenetshare-hotspot-proxy
 Version: 1.0.0-1
 Architecture: @ARCH@
-Depends: libc
+Depends: libc, luci-base
 Section: net
 Category: Network
 Priority: optional

@@ -21,6 +21,7 @@ if [ -n "$BIN_DIR" ]; then
 fi
 
 mkdir -p "$OUT_DIR"
+rm -f "$OUT_DIR"/luci-app-onenetshare_*.ipk
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -67,6 +68,7 @@ while IFS='|' read -r label arch goarch goarm gomips binary_name; do
   cp "$PROXY_DIR/README.md" "$data/usr/share/doc/onenetshare/README-proxy.md"
   cp "$REPO_DIR/openwrt/README.md" "$data/usr/share/doc/onenetshare/README-openwrt.md"
   cp "$REPO_DIR/docs/校园网防共享调研与验证.md" "$data/usr/share/doc/onenetshare/校园网防共享调研与验证.md"
+  cp -R "$PROXY_DIR/ipk/luci/data/." "$data/"
 
   chmod 0755 "$data/usr/bin/hotspot-proxy" "$data/usr/bin/ttl-normalize.sh" "$data/etc/init.d/hotspot-proxy" "$data/etc/uci-defaults/99-ttl-normalize" "$data/usr/lib/onenetshare/setup-openwrt.sh" "$data/usr/lib/onenetshare/setup-capture.sh" "$data/usr/lib/onenetshare/portal-block.sh"
   chmod 0644 "$data/etc/hotspot-proxy/config.json" "$data/etc/hotspot-proxy/managedroutes.json" "$data/etc/config/hotspot-proxy" "$data/etc/ttl-normalize.nft" "$data/etc/nftables.d/50-ttl-normalize.nft"
@@ -90,21 +92,3 @@ while IFS='|' read -r label arch goarch goarm gomips binary_name; do
   tar tzf "$pkg/data.tar.gz" > /dev/null
   printf 'built %s\n' "$name"
 done <<< "$targets"
-
-luci="$WORK/luci"
-luci_data="$luci/data"
-luci_control="$luci/control"
-mkdir -p "$luci_data" "$luci_control"
-cp -R "$PROXY_DIR/ipk/luci/data/." "$luci_data/"
-cp "$PROXY_DIR/ipk/luci/control/control" "$luci_control/control"
-chmod 0644 "$luci_control/control"
-printf '2.0\n' > "$luci/debian-binary"
-tar -czf "$luci/control.tar.gz" -C "$luci_control" .
-tar -czf "$luci/data.tar.gz" -C "$luci_data" .
-name="luci-app-onenetshare_1.0.0-1_all.ipk"
-rm -f "$OUT_DIR/$name"
-(cd "$luci" && ar rc "$OUT_DIR/$name" debian-binary control.tar.gz data.tar.gz)
-ar t "$OUT_DIR/$name" > /dev/null
-tar tzf "$luci/control.tar.gz" > /dev/null
-tar tzf "$luci/data.tar.gz" > /dev/null
-printf 'built %s\n' "$name"
