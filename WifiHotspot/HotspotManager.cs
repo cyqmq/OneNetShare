@@ -887,9 +887,9 @@ namespace WifiHotspot
             bool allEnabled = true;
             foreach (string name in names)
             {
+                Interlocked.Exchange(ref _wirelessRadioTouched, 1);
                 var disable = RunCommand("netsh", string.Format("interface set interface \"{0}\" admin=DISABLED", EscapeArgument(name)));
                 messages.Add("禁用无线网卡 " + name + ": " + disable.Message);
-                if (disable.Success) Interlocked.Exchange(ref _wirelessRadioTouched, 1);
                 Thread.Sleep(1200);
 
                 var enable = RunCommand("netsh", string.Format("interface set interface \"{0}\" admin=ENABLED", EscapeArgument(name)));
@@ -1218,6 +1218,18 @@ namespace WifiHotspot
                             messages.Add("已恢复 " + name + " " + SoftwareRadioOffValue + "=0");
                         }
                     }
+                }
+
+                if (changed)
+                {
+                    string restartDetail;
+                    if (!RestartWlanService(out restartDetail))
+                    {
+                        allOk = false;
+                        messages.Add("重启 WLAN AutoConfig 以应用无线软开关失败: " + restartDetail);
+                    }
+                    else
+                        messages.Add("重启 WLAN AutoConfig 以应用无线软开关: " + restartDetail);
                 }
 
                 foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
