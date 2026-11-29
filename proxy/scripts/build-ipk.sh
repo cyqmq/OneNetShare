@@ -75,15 +75,17 @@ while IFS='|' read -r label arch goarch goarm gomips binary_name; do
   cp "$REPO_DIR/docs/校园网防共享调研与验证.md" "$data/usr/share/doc/onenetshare/校园网防共享调研与验证.md"
   cp "$PROXY_DIR/ipk/luci/rootfs-new/view/onenetshare.js" "$data/tmp/luci-staging/new/view/"
   cp "$PROXY_DIR/ipk/luci/rootfs-new/view/onenetshare-config.js" "$data/tmp/luci-staging/new/view/"
+  cp "$PROXY_DIR/ipk/luci/rootfs-new/view/onenetshare-campus.js" "$data/tmp/luci-staging/new/view/"
   cp "$PROXY_DIR/ipk/luci/rootfs-new/menu.d/luci-app-onenetshare.json" "$data/tmp/luci-staging/new/menu.d/"
   cp "$PROXY_DIR/ipk/luci/rootfs-new/acl.d/luci-app-onenetshare.json" "$data/tmp/luci-staging/new/acl.d/"
   cp "$PROXY_DIR/ipk/luci/rootfs-legacy/controller/onenetshare.lua" "$data/tmp/luci-staging/legacy/controller/"
   cp "$PROXY_DIR/ipk/luci/rootfs-legacy/view/onenetshare/status.htm" "$data/tmp/luci-staging/legacy/view/onenetshare/"
+  cp "$PROXY_DIR/ipk/luci/rootfs-legacy/view/onenetshare/campus.htm" "$data/tmp/luci-staging/legacy/view/onenetshare/"
   cp "$PROXY_DIR/ipk/luci/rootfs-legacy/model/cbi/onenetshare/portal.lua" "$data/tmp/luci-staging/legacy/model/cbi/onenetshare/"
 
   chmod 0755 "$data/usr/bin/hotspot-proxy" "$data/usr/bin/ttl-normalize.sh" "$data/etc/init.d/hotspot-proxy" "$data/etc/init.d/hotspot-proxy-watchdog" "$data/etc/uci-defaults/99-ttl-normalize" "$data/usr/lib/onenetshare/setup-openwrt.sh" "$data/usr/lib/onenetshare/setup-capture.sh" "$data/usr/lib/onenetshare/portal-block.sh" "$data/usr/lib/onenetshare/run-proxy.sh" "$data/usr/lib/onenetshare/probe.sh" "$data/usr/lib/onenetshare/watchdog.sh" "$data/usr/lib/onenetshare/luci.sh"
   chmod 0644 "$data/etc/hotspot-proxy/config.json" "$data/etc/hotspot-proxy/managedroutes.json" "$data/etc/config/hotspot-proxy" "$data/etc/ttl-normalize.nft" "$data/usr/share/doc/onenetshare/50-ttl-normalize.nft.example"
-  chmod 0644 "$data/tmp/luci-staging/new/view/onenetshare.js" "$data/tmp/luci-staging/new/view/onenetshare-config.js" "$data/tmp/luci-staging/new/menu.d/luci-app-onenetshare.json" "$data/tmp/luci-staging/new/acl.d/luci-app-onenetshare.json" "$data/tmp/luci-staging/legacy/controller/onenetshare.lua" "$data/tmp/luci-staging/legacy/view/onenetshare/status.htm" "$data/tmp/luci-staging/legacy/model/cbi/onenetshare/portal.lua"
+  chmod 0644 "$data/tmp/luci-staging/new/view/onenetshare.js" "$data/tmp/luci-staging/new/view/onenetshare-config.js" "$data/tmp/luci-staging/new/view/onenetshare-campus.js" "$data/tmp/luci-staging/new/menu.d/luci-app-onenetshare.json" "$data/tmp/luci-staging/new/acl.d/luci-app-onenetshare.json" "$data/tmp/luci-staging/legacy/controller/onenetshare.lua" "$data/tmp/luci-staging/legacy/view/onenetshare/status.htm" "$data/tmp/luci-staging/legacy/view/onenetshare/campus.htm" "$data/tmp/luci-staging/legacy/model/cbi/onenetshare/portal.lua"
 
   sed "s/@ARCH@/$arch/" "$PROXY_DIR/ipk/control/control.in" > "$control/control"
   cp "$PROXY_DIR/ipk/control/conffiles" "$control/conffiles"

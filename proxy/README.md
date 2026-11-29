@@ -152,6 +152,8 @@ bash scripts/build-ipk.sh build/ipk
 
 OpenWrt 25.12+ 使用 `apk` 与 ADB v3 `.apk`；Release 当前提供 `aarch64_cortex-a53` 的 APK，离线安装用 `apk add --allow-untrusted --no-cache /tmp/<apk-file>`。24.10 及更早固件继续使用上面的 `.ipk`。构建 APK 需要 `apk-tools` 3.x（提供 `mkpkg`）与 `unshare` 或 root 权限，执行 `bash scripts/build-apk.sh <release-dir> <apk-tools-bin> aarch64_cortex-a53`。
 
+LuCI 新增 `OneNetShare > 校园网识别` 页面，汇总 `[监控证据]`、`[DNS证据]`、`[TTL证据]`、画像一致性和 `[probe] 拦截`，输出“疑似已识别/暂未识别/证据不足”。该结论是启发式证据判断，不代表校园网主动广播识别结果；未命中只表示当前未观察到证据。
+
 ### OpenWrt UCI 参数
 
 `/etc/config/hotspot-proxy` 的 `config global 'config'` 控制服务骨架，`config hotspot-proxy 'portal'` 仍保存 Portal 白名单：
