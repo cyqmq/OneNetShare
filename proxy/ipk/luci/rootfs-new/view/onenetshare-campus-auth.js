@@ -145,6 +145,8 @@ return view.extend({
 
         var authBadge = E('span', { 'class': 'label important' }, '读取中...');
         var authSummary = E('p', { 'class': 'desc' }, '');
+        self.authBadge = authBadge;
+        self.authSummary = authSummary;
         var logArea = E('textarea', {
             'id': 'campus-auth-log-content',
             'class': 'cbi-input-textarea',
@@ -317,13 +319,7 @@ return view.extend({
                 ' ',
                 E('button', { 'class': 'cbi-button cbi-button-neutral', 'click': function() { return self.runAction('campus-auth-stop', authBadge, authSummary); } }, '停止'),
                 ' ',
-                E('button', { 'class': 'cbi-button cbi-button-action', 'click': function() { return self.runAction('campus-auth-restart', authBadge, authSummary); } }, '重启'),
-                ' ',
-                E('button', { 'class': 'cbi-button cbi-button-apply', 'click': function() { return self.handleSave(true, authBadge, authSummary); } }, '保存并应用'),
-                ' ',
-                E('button', { 'class': 'cbi-button cbi-button-save', 'click': function() { return self.handleSave(false, authBadge, authSummary); } }, '保存'),
-                ' ',
-                E('button', { 'class': 'cbi-button cbi-button-reset', 'click': function() { return self.showResetModal(); } }, '复位')
+                E('button', { 'class': 'cbi-button cbi-button-action', 'click': function() { return self.runAction('campus-auth-restart', authBadge, authSummary); } }, '重启')
             ])
         ];
     },
@@ -341,6 +337,10 @@ return view.extend({
 
     loadStatus: function(badge, summary) {
         var self = this;
+        badge = badge || self.authBadge;
+        summary = summary || self.authSummary;
+        if (!badge || !summary)
+            return;
 
         return execAction('campus-auth-status').then(function(result) {
             var data = JSON.parse(result || '{}');
@@ -597,7 +597,19 @@ return view.extend({
         };
     },
 
-    handleSave: function(apply, badge, summary) {
+    handleSave: function(ev) {
+        return this.saveConfig(false);
+    },
+
+    handleSaveApply: function(ev, mode) {
+        return this.saveConfig(true);
+    },
+
+    handleReset: function(ev) {
+        return this.showResetModal();
+    },
+
+    saveConfig: function(apply) {
         var self = this;
         var config = self.buildConfig();
         var metadata = self.buildMetadata();
@@ -638,7 +650,7 @@ return view.extend({
                 self.refreshAccounts();
                 self.showNotification(apply ? '配置已保存并应用，服务已重启' : '配置已保存', 'success');
                 self.meta = metadata;
-                return self.loadStatus(badge, summary);
+                return self.loadStatus(self.authBadge, self.authSummary);
             })
             .catch(function(error) {
                 self.showNotification('操作失败: ' + (error && error.message ? error.message : error), 'error');
