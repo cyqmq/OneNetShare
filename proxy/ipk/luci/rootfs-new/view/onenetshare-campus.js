@@ -2,6 +2,7 @@
 'require view';
 'require ui';
 'require rpc';
+'require uci';
 
 function execAction(action) {
     var exec = rpc.declare({
@@ -17,6 +18,20 @@ function execAction(action) {
     });
 }
 
+function writeFile(path, data) {
+    var write = rpc.declare({
+        object: 'file',
+        method: 'write',
+        params: ['path', 'data']
+    });
+
+    return write(path, data).then(function(result) {
+        if (result && result.code !== 0)
+            throw new Error(result.stderr || result.stdout || ('exit code ' + result.code));
+        return result;
+    });
+}
+
 function levelClass(level) {
     if (level === 'warn') return 'label warning';
     if (level === 'ok') return 'label notice';
@@ -24,6 +39,10 @@ function levelClass(level) {
 }
 
 return view.extend({
+    load: function() {
+        return uci.load('hotspot-proxy');
+    },
+
     render: function() {
         var badge = E('span', { 'class': 'label important' }, '加载中...');
         var summary = E('p', { 'class': 'onenetshare-campus-summary' }, '正在汇总识别证据...');
@@ -34,6 +53,15 @@ return view.extend({
         var authBadge = E('span', { 'class': 'label important' }, '自动认证：未读取');
         var authSummary = E('p', { 'class': 'onenetshare-campus-summary' }, '正在读取自动认证状态...');
         var authButtons = E('div', { 'class': 'onenetshare-actions' });
+        var credUser = E('input', { 'type': 'text', 'placeholder': '校园网账号' });
+        var credPassword = E('input', { 'type': 'password', 'placeholder': '校园网密码' });
+        var credChannel = E('select', {}, [1, 2, 3, 4, 5].map(function(value) {
+            return E('option', { 'value': String(value) }, String(value));
+        }));
+        var credMark = E('input', { 'type': 'text', 'placeholder': '可选，如 0x100' });
+        var credAccounts = E('textarea', { 'rows': '4', 'placeholder': '[{"username":"账号","password":"密码","channel":3}]' });
+        var credEnable = E('input', { 'type': 'checkbox', 'checked': uci.get('hotspot-proxy', 'campus_auth', 'enabled') === '1' });
+        var credHint = E('small', { 'class': 'onenetshare-campus-updated' }, '');
 
         function refresh() {
             return execAction('recognition').then(function(result) {
@@ -77,6 +105,77 @@ return view.extend({
                 authSummary.textContent = '自动认证状态读取失败：' + (error && error.message ? error.message : error);
                 throw error;
             });
+        }
+
+        function saveCredentials() {
+            var accounts;
+            var raw = credAccounts.value.trim();
+            if (raw) {
+                try {
+                    accounts = JSON.parse(raw);
+                    if (!Array.isArray(accounts) || !accounts.length)
+                        throw new Error('账号 JSON 必须是非空数组');
+                } catch (error) {
+                    credHint.textContent = '账号 JSON 无效：' + (error && error.message ? error.message : error);
+                    return;
+                }
+            } else {
+                var username = credUser.value.trim();
+                var password = credPassword.value;
+                if (!username || !password) {
+                    credHint.textContent = '请填写账号和密码，或提供账号 JSON';
+                    return;
+                }
+                accounts = [{
+                    username: username,
+                    password: password,
+                    channel: parseInt(credChannel.value, 10) || 1,
+                    mark: credMark.value.trim(),
+                    time_windows: []
+                }];
+            }
+
+            var config = {
+                enabled: true,
+                web_external_acc: false,
+                log_lv: 4,
+                log_dir: './',
+                conn_timeout: 10,
+                op_timeout: 15,
+                web_port: 8888,
+                probe_hosts: [
+                    { host: 'connectivitycheck.platform.hicloud.com', ips: ['183.61.185.93', '125.88.255.53'] },
+                    { host: 'connect.rom.miui.com', ips: ['202.69.4.32', '220.181.104.183'] }
+                ],
+                accounts: accounts
+            };
+
+            return execAction('campus-auth-prepare')
+                .then(function() {
+                    return writeFile('/var/run/onenetshare/campus-auth/credentials.json', JSON.stringify(config));
+                })
+                .then(function() {
+                    return execAction('campus-auth-save');
+                })
+                .then(function(result) {
+                    if (credEnable.checked) {
+                        uci.set('hotspot-proxy', 'campus_auth', 'enabled', '1');
+                        return uci.save().then(function() {
+                            return uci.apply();
+                        }).then(function() {
+                            return result;
+                        });
+                    }
+                    return result;
+                })
+                .then(function(result) {
+                    credHint.textContent = result || '凭据已加密保存';
+                    credPassword.value = '';
+                    return refreshAuth();
+                })
+                .catch(function(error) {
+                    credHint.textContent = '保存失败：' + (error && error.message ? error.message : error);
+                });
         }
 
         [
@@ -126,10 +225,25 @@ return view.extend({
             summary,
             buttons,
             E('h3', {}, '校园网自动认证'),
-            E('p', {}, '自动认证使用 ESurfingClient 客户端；凭据文件加密保存，仅在运行时解密到 tmpfs。启用前需先安装对应架构的 ESurfingClient OpenWrt 包。'),
+            E('p', {}, 'APK 已内置 ESurfingClient 客户端；凭据文件加密保存，仅在运行时解密到 tmpfs。'),
             E('div', {}, [authBadge]),
             authSummary,
             authButtons,
+            E('div', { 'class': 'cbi-section' }, [
+                E('label', {}, '校园网账号'),
+                credUser,
+                E('label', {}, '校园网密码'),
+                credPassword,
+                E('label', {}, '认证通道'),
+                credChannel,
+                E('label', {}, '标记值（可选）'),
+                credMark,
+                E('label', {}, '账号 JSON（可选，填写后覆盖上方单账号）'),
+                credAccounts,
+                E('label', {}, [credEnable, ' 保存后启用自动认证']),
+                E('button', { 'class': 'cbi-button cbi-button-positive', 'click': saveCredentials }, '加密保存凭据'),
+                credHint
+            ]),
             E('h3', {}, '识别证据'),
             E('table', { 'class': 'cbi-section-table' }, [
                 E('thead', {}, E('tr', {}, [

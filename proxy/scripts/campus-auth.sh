@@ -7,7 +7,15 @@ credential_file="$(uci -q get hotspot-proxy.campus_auth.credential_file 2>/dev/n
 runtime_dir="$(uci -q get hotspot-proxy.campus_auth.runtime_dir 2>/dev/null)"
 [ -n "$runtime_dir" ] || runtime_dir="/var/run/onenetshare/campus-auth"
 client="$(uci -q get hotspot-proxy.campus_auth.client 2>/dev/null)"
-[ -n "$client" ] || client="/usr/bin/esurfingclient"
+if [ -z "$client" ]; then
+  if [ -x /usr/lib/onenetshare/esurfingclient/esurfingclient ]; then
+    client="/usr/lib/onenetshare/esurfingclient/esurfingclient"
+  else
+    client="/usr/bin/esurfingclient"
+  fi
+fi
+runtime_config="$runtime_dir/ESurfingClient.json"
+pending_credentials="$runtime_dir/credentials.json"
 log_dir="/var/log/hotspot-proxy/campus-auth"
 
 json_escape() {
@@ -32,8 +40,17 @@ require_openssl() {
   }
 }
 
+prepare_runtime() {
+  mkdir -p "$runtime_dir" 2>/dev/null || return 1
+  chmod 0700 "$runtime_dir" 2>/dev/null || return 1
+}
+
+cleanup_runtime() {
+  rm -f "$runtime_config" "$runtime_config".*.logout "$pending_credentials" 2>/dev/null
+}
+
 account_count() {
-  [ -f "$runtime_dir/config.json" ] || { printf '0'; return; }
+  [ -f "$runtime_config" ] || { printf '0'; return; }
   [ -x "$client" ] || { printf '0'; return; }
   "$client" --list-accounts --config-dir "$runtime_dir" 2>/dev/null |
     sed -n 's/^\([0-9][0-9]*\).*/\1/p' |
@@ -47,6 +64,16 @@ running_count() {
 }
 
 case "$action" in
+  prepare)
+    prepare_runtime || exit 1
+    ;;
+  save)
+    require_openssl || exit 1
+    prepare_runtime || exit 1
+    [ -s "$pending_credentials" ] || { echo "missing pending credential file: $pending_credentials" >&2; exit 1; }
+    sh "$0" encrypt < "$pending_credentials" || exit 1
+    rm -f "$pending_credentials"
+    ;;
   encrypt)
     require_openssl || exit 1
     [ -n "$credential_file" ] || exit 1
@@ -91,7 +118,7 @@ case "$action" in
     [ -n "$enabled" ] || enabled="0"
     [ -x "$client" ] && installed="yes" || installed="no"
     [ -f "$credential_file" ] && credential="exists" || credential="missing"
-    [ -f "$runtime_dir/config.json" ] && runtime_config="exists" || runtime_config="missing"
+    [ -f "$runtime_config" ] && runtime_config_state="exists" || runtime_config_state="missing"
     accounts="$(account_count)"
     running="$(running_count)"
     if [ "$enabled" != "1" ]; then
@@ -99,7 +126,7 @@ case "$action" in
       detail="UCI campus_auth.enabled=$enabled"
     elif [ "$installed" = "no" ]; then
       auth_status="缺少认证客户端"
-      detail="未找到 $client，请先安装 ESurfingClient OpenWrt 包"
+      detail="未找到 $client"
     elif [ "$credential" = "missing" ]; then
       auth_status="缺少加密凭据"
       detail="未找到 $credential_file"
@@ -111,8 +138,11 @@ case "$action" in
       detail="已配置账号数：$accounts，可执行 start 或重启服务"
     fi
     printf '{"enabled":"%s","client":"%s","credential":"%s","runtime_config":"%s","accounts":"%s","running":"%s","status":"%s","detail":"%s"}\n' \
-      "$(json_field "$enabled")" "$(json_field "$installed")" "$(json_field "$credential")" "$(json_field "$runtime_config")" \
+      "$(json_field "$enabled")" "$(json_field "$installed")" "$(json_field "$credential")" "$(json_field "$runtime_config_state")" \
       "$(json_field "$accounts")" "$(json_field "$running")" "$(json_field "$auth_status")" "$(json_field "$detail")"
+    ;;
+  cleanup)
+    cleanup_runtime
     ;;
   log)
     for file in "$log_dir/logs/run.log" /var/log/esurfing/logs/run.log; do

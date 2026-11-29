@@ -4,6 +4,7 @@ mkdir -p /etc/hotspot-proxy /var/log/hotspot-proxy /var/log/hotspot-proxy/campus
 chmod 0755 /usr/bin/hotspot-proxy /etc/init.d/hotspot-proxy /etc/init.d/hotspot-proxy-watchdog /etc/init.d/onenetshare-campus-auth
 chmod 0755 /usr/lib/onenetshare/setup-openwrt.sh /usr/lib/onenetshare/setup-capture.sh /usr/lib/onenetshare/portal-block.sh
 chmod 0755 /usr/lib/onenetshare/run-proxy.sh /usr/lib/onenetshare/probe.sh /usr/lib/onenetshare/watchdog.sh /usr/lib/onenetshare/luci.sh /usr/lib/onenetshare/campus-auth.sh
+[ -x /usr/lib/onenetshare/esurfingclient/esurfingclient ] && chmod 0755 /usr/lib/onenetshare/esurfingclient/esurfingclient 2>/dev/null
 [ -f /etc/hotspot-proxy/campus-auth.enc ] && chmod 0600 /etc/hotspot-proxy/campus-auth.enc 2>/dev/null
 chmod 0755 /usr/bin/ttl-normalize.sh /etc/uci-defaults/99-ttl-normalize 2>/dev/null
 
@@ -27,6 +28,11 @@ fi
 rm -f /tmp/luci-indexcache*
 rm -rf /tmp/luci-modulecache
 killall -HUP rpcd 2>/dev/null
+
+if [ -x /usr/lib/onenetshare/esurfingclient/esurfingclient ]; then
+  uci -q set hotspot-proxy.campus_auth.client=/usr/lib/onenetshare/esurfingclient/esurfingclient 2>/dev/null
+  uci commit hotspot-proxy 2>/dev/null
+fi
 
 /etc/init.d/hotspot-proxy enable
 /etc/init.d/hotspot-proxy-watchdog enable

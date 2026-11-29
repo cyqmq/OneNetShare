@@ -148,11 +148,11 @@ GOOS=windows GOARCH=386 CGO_ENABLED=0 go build -o build/hotspot-proxy-win-x86.ex
 bash scripts/build-ipk.sh build/ipk
 ```
 
-脚本会生成 x86/x64/ARMv5/ARMv7-A/ARM64/MIPSLE 六个单文件 IPK，每个包都包含代理、procd 服务与看门狗、可选校园网自动认证服务、UCI 配置、探测/日志脚本、CLI 脚本和 LuCI 管理页面；架构字段使用常见 opkg 架构名，设备架构不一致时请用 `opkg print-architecture` 核对并调整模板。自动认证服务依赖设备上的 `openssl-util` 与另行安装的 ESurfingClient 客户端。
+脚本会生成 x86/x64/ARMv5/ARMv7-A/ARM64/MIPSLE 六个单文件 IPK，每个包都包含代理、procd 服务与看门狗、可选校园网自动认证服务、UCI 配置、探测/日志脚本、CLI 脚本和 LuCI 管理页面；架构字段使用常见 opkg 架构名，设备架构不一致时请用 `opkg print-architecture` 核对并调整模板。IPK 的自动认证服务依赖设备上的 `openssl-util` 与另行安装的 ESurfingClient 客户端。
 
-OpenWrt 25.12+ 使用 `apk` 与 ADB v3 `.apk`；Release 当前提供 `aarch64_cortex-a53` 的 APK，离线安装用 `apk add --allow-untrusted --no-cache /tmp/<apk-file>`。24.10 及更早固件继续使用上面的 `.ipk`。构建 APK 需要 `apk-tools` 3.x（提供 `mkpkg`）与 `unshare` 或 root 权限，执行 `bash scripts/build-apk.sh <release-dir> <apk-tools-bin> aarch64_cortex-a53`。
+OpenWrt 25.12+ 使用 `apk` 与 ADB v3 `.apk`；Release 当前提供 `aarch64_cortex-a53` 的 APK（`1.0.0-r2`），已内置 ESurfingClient v2.3.2-r1 二进制及 Apache-2.0 许可，离线安装/升级用 `apk add --allow-untrusted --no-cache --overwrite /tmp/<apk-file>`。24.10 及更早固件继续使用上面的 `.ipk`。构建 APK 需要 `apk-tools` 3.x（提供 `mkpkg`）与 `unshare` 或 root 权限，执行 `bash scripts/build-apk.sh <release-dir> <apk-tools-bin> aarch64_cortex-a53`。
 
-LuCI 新增 `OneNetShare > 校园网识别` 页面，汇总 `[监控证据]`、`[DNS证据]`、`[TTL证据]`、画像一致性和 `[probe] 拦截`，输出“疑似已识别/暂未识别/证据不足”。该结论是启发式证据判断，不代表校园网主动广播识别结果；未命中只表示当前未观察到证据。页面同时显示校园网自动认证状态，并可启动/停止/重启自动认证、查看认证日志。
+LuCI 新增 `OneNetShare > 校园网识别` 页面，汇总 `[监控证据]`、`[DNS证据]`、`[TTL证据]`、画像一致性和 `[probe] 拦截`，输出“疑似已识别/暂未识别/证据不足”。该结论是启发式证据判断，不代表校园网主动广播识别结果；未命中只表示当前未观察到证据。页面同时显示校园网自动认证状态，可提供单账号或账号 JSON 表单加密保存凭据，并启动/停止/重启自动认证、查看认证日志。
 
 ### OpenWrt UCI 参数
 
@@ -167,14 +167,14 @@ LuCI 新增 `OneNetShare > 校园网识别` 页面，汇总 `[监控证据]`、`
 
 OpenWrt 骨架参考 `BadGhost520/ESurfingClient-CVersion`（Apache-2.0）的 UCI→JSON 目录、procd、日志归档与 LuCI 双栈 staging 思路实现。
 
-`config campus_auth 'campus_auth'` 控制可选自动认证：`enabled` 默认 `0`；`credential_file` 默认 `/etc/hotspot-proxy/campus-auth.enc`；`client` 默认 `/usr/bin/esurfingclient`；`runtime_dir` 默认 `/var/run/onenetshare/campus-auth`。OneNetShare 不分发 ESurfingClient 二进制，只负责加密凭据保管、运行时解密与 procd 生命周期。
+`config campus_auth 'campus_auth'` 控制可选自动认证：`enabled` 默认 `0`；`credential_file` 默认 `/etc/hotspot-proxy/campus-auth.enc`；`client` 默认 `/usr/bin/esurfingclient`，但 APK 安装时由 postinst 自动指向 `/usr/lib/onenetshare/esurfingclient/esurfingclient`；`runtime_dir` 默认 `/var/run/onenetshare/campus-auth`。IPK 不分发 ESurfingClient 二进制，APK 内嵌 `aarch64_cortex-a53` 二进制，两者都由 OneNetShare 负责加密凭据保管、运行时解密与 procd 生命周期。
 
-首次启用自动认证前，在设备上安装对应架构的 ESurfingClient OpenWrt 包并校验摘要。以 `aarch64_cortex-a53` 为例，opkg 设备使用 `esurfingclient_2.3.2-1_aarch64_cortex-a53.ipk`（`sha256:0e04cfe4bd635c954f8fa3763dca142f11096b669197d5a29be8252c6860dcd8`），apk 设备使用 `esurfingclient_2.3.2-1_aarch64_cortex-a53.apk`（`sha256:3af65d3ae81ec27a068c910bf8473bbb6258c8a050bade561e4ca14fa49a7188`），均来自 `https://github.com/BadGhost520/ESurfingClient-CVersion/releases/tag/v2.3.2-r1`。
+IPK 用户需在设备上安装对应架构的上游客户端并校验摘要。以 `aarch64_cortex-a53` 为例，opkg 设备使用 `esurfingclient_2.3.2-1_aarch64_cortex-a53.ipk`（`sha256:0e04cfe4bd635c954f8fa3763dca142f11096b669197d5a29be8252c6860dcd8`），来自 `https://github.com/BadGhost520/ESurfingClient-CVersion/releases/tag/v2.3.2-r1`。APK 无需此步骤；内置二进制源于同一上游 tag 的 `esurfingclient_2.3.2-1_aarch64_cortex-a53.apk`（`sha256:3af65d3ae81ec27a068c910bf8473bbb6258c8a050bade561e4ca14fa49a7188`），许可与示例配置随包安装在 `/usr/share/doc/onenetshare/esurfingclient/`。
 
-写入凭据时使用 ESurfingClient 的 JSON 格式，必须包含 `enabled: true` 与非空 `username`/`password`；`channel` 推荐 `3`（Android），`log_dir` 建议设为 `/var/log/hotspot-proxy/campus-auth`。通过 stdin 传入，避免凭据出现在命令行或 shell 历史：
+写入凭据时可使用 ESurfingClient 的 JSON 格式，必须包含 `enabled: true` 与非空 `username`/`password`；`channel` 推荐 `3`（Android），`log_dir` 建议设为 `./`。LuCI 表单会把密码写入临时文件后调用 helper 加密，避免密码出现在命令行或 shell 历史；命令行等价写法如下：
 
 ```sh
-printf '{"enabled":true,"log_dir":"/var/log/hotspot-proxy/campus-auth","accounts":[{"username":"账号","password":"密码","channel":3}]}' |
+printf '{"enabled":true,"log_dir":"./","accounts":[{"username":"账号","password":"密码","channel":3}]}' |
   sh /usr/lib/onenetshare/campus-auth.sh encrypt
 uci set hotspot-proxy.campus_auth.enabled=1
 uci commit hotspot-proxy
@@ -183,7 +183,7 @@ uci commit hotspot-proxy
 sh /usr/lib/onenetshare/campus-auth.sh status
 ```
 
-加密密钥由 `/etc/machine-id` 派生，凭据文件权限为 `0600`；明文仅在启动时写入 `/var/run/onenetshare/campus-auth/config.json`（tmpfs、`0600`），停止服务时删除。这是“防止配置文件明文泄漏”的静态保护，不是完整密钥隔离；拿到设备 root 的系统管理员仍可推导密钥。ESurfingClient 参考项目仅对广东电信校园网大概率可用，且会硬编码访问认证服务器与探测 IP，跨学校/跨省不保证兼容；启用前应关闭 UA2F/UA3F，避免破坏其 UA 获取认证配置流程。
+加密密钥由 `/etc/machine-id` 派生，凭据文件权限为 `0600`；明文仅在启动时写入 `/var/run/onenetshare/campus-auth/ESurfingClient.json`（tmpfs、`0600`），停止服务时删除，同时清理 `ESurfingClient.json.*.logout`。这是“防止配置文件明文泄漏”的静态保护，不是完整密钥隔离；拿到设备 root 的系统管理员仍可推导密钥。ESurfingClient 参考项目仅对广东电信校园网大概率可用，且会硬编码访问认证服务器与探测 IP，跨学校/跨省不保证兼容；启用前应关闭 UA2F/UA3F，避免破坏其 UA 获取认证配置流程。
 
 ## 配置说明
 
@@ -386,7 +386,7 @@ curl http://127.0.0.1:18089/reload    # 两者
 - REDIRECT 模式不支持全端口 UDP；全端口 UDP 请使用 TUN 或 TPROXY。
 - mDNS 启用后由网关直接返回统一服务响应，真实局域网设备的 mDNS 响应会被抑制。
 - Captive HTTPS 探测无法在不解密时代答 HTTP 内容，只能按 Host 断开。
-- 校园网自动认证依赖外部 ESurfingClient 二进制，未随 OneNetShare 分发；其认证服务器、UA 与加密算法对该项目生态有强耦合，非广东电信校园网不保证可用。
+- 校园网自动认证的 IPK 依赖外部 ESurfingClient 二进制，APK（aarch64_cortex-a53）已内置该二进制；其认证服务器、UA 与加密算法对该项目生态有强耦合，非广东电信校园网不保证可用。
 - 加密凭据文件防止明文配置泄漏，不等同于硬件密钥或可信执行环境；设备被完全控制时无法阻止密钥推导与运行时明文读取。
 
 ## 排错

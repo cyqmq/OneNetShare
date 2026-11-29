@@ -36,7 +36,17 @@ sh setup-openwrt.sh platform
 | ARM64 / AArch64 | `OneNetShare-openwrt-arm64-v1.0.0.tar.gz` |
 | MT7621 / MIPSLE | `OneNetShare-openwrt-mipsle-v1.0.0.tar.gz` |
 
-### IPK 安装（推荐）
+### APK 安装（OpenWrt 25.12+ / iStoreOS）
+
+`aarch64_cortex-a53` 设备可直接使用内置 ESurfingClient 的单文件 APK：
+
+```sh
+apk add --allow-untrusted --no-cache --overwrite /tmp/onenetshare-hotspot-proxy_1.0.0-r2_aarch64_cortex-a53.apk
+```
+
+安装后只需在 LuCI `OneNetShare > 校园网识别` 页填写校园网账号密码并点击“加密保存凭据”，再按需要启用/启动自动认证；无需另行安装上游 ESurfingClient 包。
+
+### IPK 安装（24.10 及更早固件）
 
 Release 同时提供单文件 opkg 包（已内置 LuCI 管理页面），按 `opkg print-architecture` 输出选择：
 
@@ -59,7 +69,7 @@ sh /usr/lib/onenetshare/setup-openwrt.sh platform
 sh /usr/lib/onenetshare/setup-capture.sh tun install
 ```
 
-安装后在 LuCI 菜单进入 OneNetShare，可启动/停止/重启服务、安装 REDIRECT/TPROXY/TUN 规则、清理规则、运行连通性探测、启停看门狗、查看平台/进程/捕获状态/日志，并编辑 UCI 运行参数与 Portal 白名单。`OneNetShare > 校园网识别` 页面会汇总 UA/TLS、DNS、TTL、画像一致性与 Captive 处置证据，给出“疑似已识别/暂未识别/证据不足”，并显示可选校园网自动认证状态。单包依赖 `luci-base` 与 `openssl-util`，iStoreOS 通常已自带；无 LuCI 的精简固件会由包管理器自动安装依赖。
+安装后在 LuCI 菜单进入 OneNetShare，可启动/停止/重启服务、安装 REDIRECT/TPROXY/TUN 规则、清理规则、运行连通性探测、启停看门狗、查看平台/进程/捕获状态/日志，并编辑 UCI 运行参数与 Portal 白名单。`OneNetShare > 校园网识别` 页面会汇总 UA/TLS、DNS、TTL、画像一致性与 Captive 处置证据，给出“疑似已识别/暂未识别/证据不足”，并可加密保存校园网凭据、显示可选校园网自动认证状态。单包依赖 `luci-base` 与 `openssl-util`，iStoreOS 通常已自带；无 LuCI 的精简固件会由包管理器自动安装依赖。
 
 IPK 服务骨架：
 
@@ -72,12 +82,12 @@ tail -f /var/log/hotspot-proxy/run.log
 
 `config global 'config'` 可设置 `dir`、`log_dir`、`enabled`、`watchdog`、`watchdog_interval` 与 `probe_hosts`。JSON 配置保持在 `/etc/hotspot-proxy/config.json`，不会放进 `/etc/config`。`run.log` 在启动和异常重启时归档为时间戳文件；看门狗只重启代理服务，不会自动安装或删除转发规则。
 
-`config campus_auth 'campus_auth'` 是可选自动认证：`enabled` 默认 `0`，`credential_file` 默认 `/etc/hotspot-proxy/campus-auth.enc`，`client` 默认 `/usr/bin/esurfingclient`，`runtime_dir` 默认 `/var/run/onenetshare/campus-auth`。自动认证不随 OneNetShare 分发 ESurfingClient 二进制；请先从 `https://github.com/BadGhost520/ESurfingClient-CVersion/releases/tag/v2.3.2-r1` 安装对应架构包，`aarch64_cortex-a53` 的 IPK 摘要为 `sha256:0e04cfe4bd635c954f8fa3763dca142f11096b669197d5a29be8252c6860dcd8`，APK 摘要为 `sha256:3af65d3ae81ec27a068c910bf8473bbb6258c8a050bade561e4ca14fa49a7188`。
+`config campus_auth 'campus_auth'` 是可选自动认证：`enabled` 默认 `0`，`credential_file` 默认 `/etc/hotspot-proxy/campus-auth.enc`，`client` 默认 `/usr/bin/esurfingclient`（APK 安装时自动改为内置路径），`runtime_dir` 默认 `/var/run/onenetshare/campus-auth`。`aarch64_cortex-a53` 的 OneNetShare APK 已内置 ESurfingClient v2.3.2-r1 二进制，无需另装上游包；IPK 仍需在设备上安装对应架构的上游客户端。内置二进制来自 `https://github.com/BadGhost520/ESurfingClient-CVersion/releases/tag/v2.3.2-r1`，上游 IPK 摘要为 `sha256:0e04cfe4bd635c954f8fa3763dca142f11096b669197d5a29be8252c6860dcd8`。
 
-凭据用 ESurfingClient JSON 格式从 stdin 写入加密文件，明文只在运行时解密到 tmpfs：
+凭据可在 LuCI `OneNetShare > 校园网识别` 页填写并点“加密保存凭据”完成；也可按 ESurfingClient JSON 格式从 stdin 写入加密文件。明文只在运行时解密到 tmpfs 下的 `ESurfingClient.json`：
 
 ```sh
-printf '{"enabled":true,"log_dir":"/var/log/hotspot-proxy/campus-auth","accounts":[{"username":"账号","password":"密码","channel":3}]}' |
+printf '{"enabled":true,"log_dir":"./","accounts":[{"username":"账号","password":"密码","channel":3}]}' |
   sh /usr/lib/onenetshare/campus-auth.sh encrypt
 uci set hotspot-proxy.campus_auth.enabled=1
 uci commit hotspot-proxy

@@ -8,6 +8,8 @@
         "/etc/hotspot-proxy/*": ["read", "list"],
         "/etc/hotspot-proxy/**": ["read", "list"],
         "/var/log/hotspot-proxy/**": ["read", "list"],
+        "/var/run/onenetshare/campus-auth/*": ["read", "list"],
+        "/var/run/onenetshare/campus-auth/**": ["read", "list"],
         "/usr/lib/onenetshare/luci.sh": ["exec"],
         "/usr/lib/onenetshare/campus-auth.sh": ["exec"],
         "/etc/init.d/hotspot-proxy": ["exec"],
@@ -18,12 +20,14 @@
     "write": {
       "uci": ["hotspot-proxy"],
       "ubus": {
-        "file": ["exec"]
+        "file": ["exec", "write"]
       },
       "file": {
         "/etc/config/hotspot-proxy": ["write"],
         "/etc/hotspot-proxy/*": ["write"],
         "/etc/hotspot-proxy/**": ["write"],
+        "/var/run/onenetshare/campus-auth/*": ["write"],
+        "/var/run/onenetshare/campus-auth/**": ["write"],
         "/usr/lib/onenetshare/luci.sh": ["exec"],
         "/usr/lib/onenetshare/campus-auth.sh": ["exec"],
         "/etc/init.d/hotspot-proxy": ["exec"],

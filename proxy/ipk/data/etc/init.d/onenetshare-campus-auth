@@ -3,9 +3,10 @@ START=98
 STOP=5
 
 USE_PROCD=1
-CLIENT_DEFAULT=/usr/bin/esurfingclient
+CLIENT_DEFAULT=/usr/lib/onenetshare/esurfingclient/esurfingclient
 RUNTIME_DEFAULT=/var/run/onenetshare/campus-auth
 CREDENTIAL_DEFAULT=/etc/hotspot-proxy/campus-auth.enc
+CONFIG_NAME=ESurfingClient.json
 HELPER=/usr/lib/onenetshare/campus-auth.sh
 
 get_option() {
@@ -15,7 +16,13 @@ get_option() {
 get_client() {
   local client
   client="$(get_option client)"
-  [ -n "$client" ] || client="$CLIENT_DEFAULT"
+  if [ -z "$client" ]; then
+    if [ -x /usr/lib/onenetshare/esurfingclient/esurfingclient ]; then
+      client="$CLIENT_DEFAULT"
+    else
+      client="/usr/bin/esurfingclient"
+    fi
+  fi
   echo "$client"
 }
 
@@ -49,13 +56,14 @@ boot() {
 }
 
 start_service() {
-  local enabled client runtime_dir credential_file accounts account
+  local enabled client runtime_dir credential_file config_file accounts account
   enabled="$(get_option enabled)"
   [ "$enabled" = "1" ] || return 0
 
   client="$(get_client)"
   runtime_dir="$(get_runtime_dir)"
   credential_file="$(get_credential_file)"
+  config_file="$runtime_dir/$CONFIG_NAME"
 
   [ -x "$client" ] || {
     echo "campus-auth: missing client $client"
@@ -72,19 +80,20 @@ start_service() {
   fi
 
   mkdir -p "$runtime_dir"
-  rm -f "$runtime_dir/config.json"
-  sh "$HELPER" decrypt "$credential_file" "$runtime_dir/config.json" || {
+  chmod 0700 "$runtime_dir"
+  rm -f "$config_file" "$config_file".*.logout "$runtime_dir/credentials.json"
+  sh "$HELPER" decrypt "$credential_file" "$config_file" || {
     echo "campus-auth: credential decryption failed"
     return 1
   }
-  chmod 0600 "$runtime_dir/config.json"
+  chmod 0600 "$config_file"
 
   accounts="$("$client" --list-accounts --config-dir "$runtime_dir" 2>/dev/null |
     sed -n 's/^\([0-9][0-9]*\).*/\1/p' |
     sort -u)"
   [ -n "$accounts" ] || {
     echo "campus-auth: no enabled accounts in decrypted config"
-    rm -f "$runtime_dir/config.json"
+    rm -f "$config_file" "$config_file".*.logout
     return 1
   }
 
@@ -102,7 +111,10 @@ start_service() {
 }
 
 service_stopped() {
-  rm -f "$(get_runtime_dir)/config.json"
+  local runtime_dir config_file
+  runtime_dir="$(get_runtime_dir)"
+  config_file="$runtime_dir/$CONFIG_NAME"
+  rm -f "$config_file" "$config_file".*.logout "$runtime_dir/credentials.json"
 }
 
 reload_service() {

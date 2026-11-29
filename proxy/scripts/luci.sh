@@ -83,6 +83,12 @@ case "$action" in
   campus-auth-log)
     sh /usr/lib/onenetshare/campus-auth.sh log 2>&1
     ;;
+  campus-auth-prepare)
+    sh /usr/lib/onenetshare/campus-auth.sh prepare 2>&1
+    ;;
+  campus-auth-save)
+    sh /usr/lib/onenetshare/campus-auth.sh save 2>&1
+    ;;
   probe)
     sh /usr/lib/onenetshare/probe.sh 2>&1
     ;;
