@@ -17,4 +17,10 @@ p:option(Value, "primary_ip", "主 Portal IP")
 p:option(Value, "secondary_ip", "备用 Portal IP")
 p:option(Value, "ips", "额外 IP（逗号或空格分隔）")
 
+local c = m:section(NamedSection, "campus_auth", "campus_auth", "校园网自动认证")
+c.anonymous = true
+
+c:option(Flag, "enabled", "启用校园网自动认证")
+c:option(Value, "credential_file", "加密凭据文件")
+
 return m

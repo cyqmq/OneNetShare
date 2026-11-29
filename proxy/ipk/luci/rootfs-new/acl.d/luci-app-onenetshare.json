@@ -9,8 +9,10 @@
         "/etc/hotspot-proxy/**": ["read", "list"],
         "/var/log/hotspot-proxy/**": ["read", "list"],
         "/usr/lib/onenetshare/luci.sh": ["exec"],
+        "/usr/lib/onenetshare/campus-auth.sh": ["exec"],
         "/etc/init.d/hotspot-proxy": ["exec"],
-        "/etc/init.d/hotspot-proxy-watchdog": ["exec"]
+        "/etc/init.d/hotspot-proxy-watchdog": ["exec"],
+        "/etc/init.d/onenetshare-campus-auth": ["exec"]
       }
     },
     "write": {
@@ -23,8 +25,10 @@
         "/etc/hotspot-proxy/*": ["write"],
         "/etc/hotspot-proxy/**": ["write"],
         "/usr/lib/onenetshare/luci.sh": ["exec"],
+        "/usr/lib/onenetshare/campus-auth.sh": ["exec"],
         "/etc/init.d/hotspot-proxy": ["exec"],
-        "/etc/init.d/hotspot-proxy-watchdog": ["exec"]
+        "/etc/init.d/hotspot-proxy-watchdog": ["exec"],
+        "/etc/init.d/onenetshare-campus-auth": ["exec"]
       }
     }
   }

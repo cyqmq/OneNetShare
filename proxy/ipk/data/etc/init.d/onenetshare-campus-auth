@@ -1,0 +1,111 @@
+#!/bin/sh /etc/rc.common
+START=98
+STOP=5
+
+USE_PROCD=1
+CLIENT_DEFAULT=/usr/bin/esurfingclient
+RUNTIME_DEFAULT=/var/run/onenetshare/campus-auth
+CREDENTIAL_DEFAULT=/etc/hotspot-proxy/campus-auth.enc
+HELPER=/usr/lib/onenetshare/campus-auth.sh
+
+get_option() {
+  uci -q get "hotspot-proxy.campus_auth.$1" 2>/dev/null
+}
+
+get_client() {
+  local client
+  client="$(get_option client)"
+  [ -n "$client" ] || client="$CLIENT_DEFAULT"
+  echo "$client"
+}
+
+get_runtime_dir() {
+  local dir
+  dir="$(get_option runtime_dir)"
+  [ -n "$dir" ] || dir="$RUNTIME_DEFAULT"
+  echo "$dir"
+}
+
+get_credential_file() {
+  local file
+  file="$(get_option credential_file)"
+  [ -n "$file" ] || file="$CREDENTIAL_DEFAULT"
+  echo "$file"
+}
+
+wait_network() {
+  local i=0
+  while [ "$i" -lt 60 ]; do
+    ip route show default 2>/dev/null | grep -q default && return 0
+    sleep 1
+    i=$((i + 1))
+  done
+  return 1
+}
+
+boot() {
+  sleep 5
+  start
+}
+
+start_service() {
+  local enabled client runtime_dir credential_file accounts account
+  enabled="$(get_option enabled)"
+  [ "$enabled" = "1" ] || return 0
+
+  client="$(get_client)"
+  runtime_dir="$(get_runtime_dir)"
+  credential_file="$(get_credential_file)"
+
+  [ -x "$client" ] || {
+    echo "campus-auth: missing client $client"
+    return 1
+  }
+  [ -f "$credential_file" ] || {
+    echo "campus-auth: missing credentials $credential_file"
+    return 1
+  }
+
+  if ! wait_network; then
+    echo "campus-auth: timed out waiting for default route"
+    return 1
+  fi
+
+  mkdir -p "$runtime_dir"
+  rm -f "$runtime_dir/config.json"
+  sh "$HELPER" decrypt "$credential_file" "$runtime_dir/config.json" || {
+    echo "campus-auth: credential decryption failed"
+    return 1
+  }
+  chmod 0600 "$runtime_dir/config.json"
+
+  accounts="$("$client" --list-accounts --config-dir "$runtime_dir" 2>/dev/null |
+    sed -n 's/^\([0-9][0-9]*\).*/\1/p' |
+    sort -u)"
+  [ -n "$accounts" ] || {
+    echo "campus-auth: no enabled accounts in decrypted config"
+    rm -f "$runtime_dir/config.json"
+    return 1
+  }
+
+  for account in $accounts; do
+    procd_open_instance "account$account"
+    procd_set_param command "$client" --role auth --account "$account" --config-dir "$runtime_dir"
+    procd_set_param respawn 60 5 5
+    procd_set_param term_timeout 15
+    procd_set_param stdout 0
+    procd_set_param stderr 0
+    procd_close_instance
+  done
+
+  echo "campus-auth: started $(printf '%s\n' "$accounts" | wc -l) account instance(s)"
+}
+
+service_stopped() {
+  rm -f "$(get_runtime_dir)/config.json"
+}
+
+reload_service() {
+  stop
+  start
+}

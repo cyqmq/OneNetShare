@@ -62,8 +62,10 @@ while IFS='|' read -r label arch goarch goarm gomips binary_name; do
   cp "$PROXY_DIR/scripts/probe.sh" "$data/usr/lib/onenetshare/probe.sh"
   cp "$PROXY_DIR/scripts/watchdog.sh" "$data/usr/lib/onenetshare/watchdog.sh"
   cp "$PROXY_DIR/scripts/luci.sh" "$data/usr/lib/onenetshare/luci.sh"
+  cp "$PROXY_DIR/scripts/campus-auth.sh" "$data/usr/lib/onenetshare/campus-auth.sh"
   cp "$PROXY_DIR/ipk/data/etc/init.d/hotspot-proxy" "$data/etc/init.d/hotspot-proxy"
   cp "$PROXY_DIR/ipk/data/etc/init.d/hotspot-proxy-watchdog" "$data/etc/init.d/hotspot-proxy-watchdog"
+  cp "$PROXY_DIR/ipk/data/etc/init.d/onenetshare-campus-auth" "$data/etc/init.d/onenetshare-campus-auth"
   cp "$PROXY_DIR/ipk/data/etc/config/hotspot-proxy" "$data/etc/config/hotspot-proxy"
   cp "$REPO_DIR/openwrt/etc/uci-defaults/99-ttl-normalize" "$data/etc/uci-defaults/99-ttl-normalize"
   cp "$REPO_DIR/openwrt/etc/nftables.d/50-ttl-normalize.nft" "$data/usr/share/doc/onenetshare/50-ttl-normalize.nft.example"
@@ -83,7 +85,7 @@ while IFS='|' read -r label arch goarch goarm gomips binary_name; do
   cp "$PROXY_DIR/ipk/luci/rootfs-legacy/view/onenetshare/campus.htm" "$data/tmp/luci-staging/legacy/view/onenetshare/"
   cp "$PROXY_DIR/ipk/luci/rootfs-legacy/model/cbi/onenetshare/portal.lua" "$data/tmp/luci-staging/legacy/model/cbi/onenetshare/"
 
-  chmod 0755 "$data/usr/bin/hotspot-proxy" "$data/usr/bin/ttl-normalize.sh" "$data/etc/init.d/hotspot-proxy" "$data/etc/init.d/hotspot-proxy-watchdog" "$data/etc/uci-defaults/99-ttl-normalize" "$data/usr/lib/onenetshare/setup-openwrt.sh" "$data/usr/lib/onenetshare/setup-capture.sh" "$data/usr/lib/onenetshare/portal-block.sh" "$data/usr/lib/onenetshare/run-proxy.sh" "$data/usr/lib/onenetshare/probe.sh" "$data/usr/lib/onenetshare/watchdog.sh" "$data/usr/lib/onenetshare/luci.sh"
+  chmod 0755 "$data/usr/bin/hotspot-proxy" "$data/usr/bin/ttl-normalize.sh" "$data/etc/init.d/hotspot-proxy" "$data/etc/init.d/hotspot-proxy-watchdog" "$data/etc/init.d/onenetshare-campus-auth" "$data/etc/uci-defaults/99-ttl-normalize" "$data/usr/lib/onenetshare/setup-openwrt.sh" "$data/usr/lib/onenetshare/setup-capture.sh" "$data/usr/lib/onenetshare/portal-block.sh" "$data/usr/lib/onenetshare/run-proxy.sh" "$data/usr/lib/onenetshare/probe.sh" "$data/usr/lib/onenetshare/watchdog.sh" "$data/usr/lib/onenetshare/luci.sh" "$data/usr/lib/onenetshare/campus-auth.sh"
   chmod 0644 "$data/etc/hotspot-proxy/config.json" "$data/etc/hotspot-proxy/managedroutes.json" "$data/etc/config/hotspot-proxy" "$data/etc/ttl-normalize.nft" "$data/usr/share/doc/onenetshare/50-ttl-normalize.nft.example"
   chmod 0644 "$data/tmp/luci-staging/new/view/onenetshare.js" "$data/tmp/luci-staging/new/view/onenetshare-config.js" "$data/tmp/luci-staging/new/view/onenetshare-campus.js" "$data/tmp/luci-staging/new/menu.d/luci-app-onenetshare.json" "$data/tmp/luci-staging/new/acl.d/luci-app-onenetshare.json" "$data/tmp/luci-staging/legacy/controller/onenetshare.lua" "$data/tmp/luci-staging/legacy/view/onenetshare/status.htm" "$data/tmp/luci-staging/legacy/view/onenetshare/campus.htm" "$data/tmp/luci-staging/legacy/model/cbi/onenetshare/portal.lua"
 

@@ -31,6 +31,9 @@ return view.extend({
         var tbody = E('tbody', {}, '');
         var evidence = E('pre', { 'class': 'onenetshare-campus-evidence' }, '暂无证据日志');
         var buttons = E('div', { 'class': 'onenetshare-actions' });
+        var authBadge = E('span', { 'class': 'label important' }, '自动认证：未读取');
+        var authSummary = E('p', { 'class': 'onenetshare-campus-summary' }, '正在读取自动认证状态...');
+        var authButtons = E('div', { 'class': 'onenetshare-actions' });
 
         function refresh() {
             return execAction('recognition').then(function(result) {
@@ -60,6 +63,41 @@ return view.extend({
             });
         }
 
+        function refreshAuth() {
+            return execAction('campus-auth-status').then(function(result) {
+                var data = JSON.parse(result || '{}');
+                var level = data.status === '认证中' ? 'notice' : (data.enabled === '1' ? 'warning' : 'important');
+                authBadge.className = 'label ' + level;
+                authBadge.textContent = '自动认证：' + (data.status || '未知');
+                authSummary.textContent = data.detail || '';
+                return data;
+            }).catch(function(error) {
+                authBadge.className = 'label warning';
+                authBadge.textContent = '自动认证：读取失败';
+                authSummary.textContent = '自动认证状态读取失败：' + (error && error.message ? error.message : error);
+                throw error;
+            });
+        }
+
+        [
+            ['campus-auth-start', '启动自动认证'],
+            ['campus-auth-stop', '停止自动认证'],
+            ['campus-auth-restart', '重启自动认证'],
+            ['campus-auth-log', '查看认证日志']
+        ].forEach(function(item) {
+            authButtons.appendChild(E('button', {
+                'class': 'cbi-button cbi-button-action',
+                'click': function() {
+                    return execAction(item[0]).then(function(result) {
+                        if (item[0] === 'campus-auth-log' && result) evidence.textContent = result;
+                        return refreshAuth();
+                    }).catch(function(error) {
+                        ui.showNotification(item[1] + ' 失败：' + (error && error.message ? error.message : error), 'error');
+                    });
+                }
+            }, item[1]));
+        });
+
         [
             ['refresh', '刷新识别状态'],
             ['probe', '连通性探测'],
@@ -79,6 +117,7 @@ return view.extend({
         });
 
         refresh();
+        refreshAuth();
 
         return E('div', { 'class': 'cbi-section' }, [
             E('h2', {}, '校园网识别验证'),
@@ -86,6 +125,11 @@ return view.extend({
             E('div', {}, [badge, ' ', updated]),
             summary,
             buttons,
+            E('h3', {}, '校园网自动认证'),
+            E('p', {}, '自动认证使用 ESurfingClient 客户端；凭据文件加密保存，仅在运行时解密到 tmpfs。启用前需先安装对应架构的 ESurfingClient OpenWrt 包。'),
+            E('div', {}, [authBadge]),
+            authSummary,
+            authButtons,
             E('h3', {}, '识别证据'),
             E('table', { 'class': 'cbi-section-table' }, [
                 E('thead', {}, E('tr', {}, [

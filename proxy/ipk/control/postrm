@@ -1,7 +1,9 @@
 #!/bin/sh
 [ -n "$IPKG_INSTROOT" ] && exit 0
 rm -f /etc/hotspot-proxy/managedroutes.state.json /etc/hotspot-proxy/config.json.bak
+rm -rf /var/run/onenetshare/campus-auth
 [ "$PKG_UPGRADE" = "1" ] && exit 0
+rm -f /etc/hotspot-proxy/campus-auth.enc
 rm -f /usr/lib/lua/luci/controller/onenetshare.lua
 rm -f /usr/lib/lua/luci/view/onenetshare/status.htm
 rmdir /usr/lib/lua/luci/view/onenetshare 2>/dev/null

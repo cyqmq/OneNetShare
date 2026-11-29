@@ -1,3 +1,4 @@
 /etc/hotspot-proxy/config.json
 /etc/hotspot-proxy/managedroutes.json
+/etc/hotspot-proxy/campus-auth.enc
 /etc/config/hotspot-proxy

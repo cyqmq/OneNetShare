@@ -13,6 +13,9 @@ local ACTIONS = {
     counters = true,
     ["watchdog-start"] = true,
     ["watchdog-stop"] = true,
+    ["campus-auth-start"] = true,
+    ["campus-auth-stop"] = true,
+    ["campus-auth-restart"] = true,
     log = true
 }
 
@@ -44,7 +47,14 @@ function action_status()
 end
 
 function action_campus()
+    local action = luci.http.formvalue("action")
+    local output = ""
+    if action and ACTIONS[action] then output = run(action) end
+
     luci.template.render("onenetshare/campus", {
-        recognition = run("recognition")
+        recognition = run("recognition"),
+        auth_status = run("campus-auth-status"),
+        auth_output = output,
+        action = action or ""
     })
 end

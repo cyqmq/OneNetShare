@@ -23,6 +23,8 @@ return view.extend({
         var primaryIp = E('input', { 'type': 'text', 'value': uciValue('portal', 'primary_ip', '') });
         var secondaryIp = E('input', { 'type': 'text', 'value': uciValue('portal', 'secondary_ip', '') });
         var extraIps = E('input', { 'type': 'text', 'value': uciValue('portal', 'ips', '') });
+        var campusEnabled = E('input', { 'type': 'checkbox', 'checked': uciValue('campus_auth', 'enabled', '0') === '1' });
+        var campusCredential = E('input', { 'type': 'text', 'value': uciValue('campus_auth', 'credential_file', '/etc/hotspot-proxy/campus-auth.enc') });
 
         function field(label, element) {
             return E('div', { 'class': 'cbi-section' }, [
@@ -41,6 +43,8 @@ return view.extend({
             uci.set('hotspot-proxy', 'portal', 'primary_ip', primaryIp.value);
             uci.set('hotspot-proxy', 'portal', 'secondary_ip', secondaryIp.value);
             uci.set('hotspot-proxy', 'portal', 'ips', extraIps.value);
+            uci.set('hotspot-proxy', 'campus_auth', 'enabled', campusEnabled.checked ? '1' : '0');
+            uci.set('hotspot-proxy', 'campus_auth', 'credential_file', campusCredential.value);
             return uci.save().then(function() {
                 return uci.apply();
             }).then(function() {
@@ -62,6 +66,8 @@ return view.extend({
             field('主 Portal IP', primaryIp),
             field('备用 Portal IP', secondaryIp),
             field('额外 IP（逗号或空格分隔）', extraIps),
+            field('启用校园网自动认证', campusEnabled),
+            field('加密凭据文件', campusCredential),
             E('button', { 'class': 'cbi-button cbi-button-positive', 'click': save }, '保存并应用')
         ]);
     }

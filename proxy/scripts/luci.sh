@@ -68,6 +68,21 @@ case "$action" in
     /etc/init.d/hotspot-proxy-watchdog stop 2>&1
     /etc/init.d/hotspot-proxy-watchdog disable 2>&1
     ;;
+  campus-auth-status)
+    sh /usr/lib/onenetshare/campus-auth.sh status 2>&1
+    ;;
+  campus-auth-start)
+    sh /usr/lib/onenetshare/campus-auth.sh start 2>&1
+    ;;
+  campus-auth-stop)
+    sh /usr/lib/onenetshare/campus-auth.sh stop 2>&1
+    ;;
+  campus-auth-restart)
+    sh /usr/lib/onenetshare/campus-auth.sh restart 2>&1
+    ;;
+  campus-auth-log)
+    sh /usr/lib/onenetshare/campus-auth.sh log 2>&1
+    ;;
   probe)
     sh /usr/lib/onenetshare/probe.sh 2>&1
     ;;

@@ -1,9 +1,10 @@
 #!/bin/sh
 [ -n "$IPKG_INSTROOT" ] && exit 0
-mkdir -p /etc/hotspot-proxy /var/log/hotspot-proxy
-chmod 0755 /usr/bin/hotspot-proxy /etc/init.d/hotspot-proxy /etc/init.d/hotspot-proxy-watchdog
+mkdir -p /etc/hotspot-proxy /var/log/hotspot-proxy /var/log/hotspot-proxy/campus-auth
+chmod 0755 /usr/bin/hotspot-proxy /etc/init.d/hotspot-proxy /etc/init.d/hotspot-proxy-watchdog /etc/init.d/onenetshare-campus-auth
 chmod 0755 /usr/lib/onenetshare/setup-openwrt.sh /usr/lib/onenetshare/setup-capture.sh /usr/lib/onenetshare/portal-block.sh
-chmod 0755 /usr/lib/onenetshare/run-proxy.sh /usr/lib/onenetshare/probe.sh /usr/lib/onenetshare/watchdog.sh /usr/lib/onenetshare/luci.sh
+chmod 0755 /usr/lib/onenetshare/run-proxy.sh /usr/lib/onenetshare/probe.sh /usr/lib/onenetshare/watchdog.sh /usr/lib/onenetshare/luci.sh /usr/lib/onenetshare/campus-auth.sh
+[ -f /etc/hotspot-proxy/campus-auth.enc ] && chmod 0600 /etc/hotspot-proxy/campus-auth.enc 2>/dev/null
 chmod 0755 /usr/bin/ttl-normalize.sh /etc/uci-defaults/99-ttl-normalize 2>/dev/null
 
 if [ -f /www/luci-static/resources/luci.js ]; then
@@ -29,4 +30,5 @@ killall -HUP rpcd 2>/dev/null
 
 /etc/init.d/hotspot-proxy enable
 /etc/init.d/hotspot-proxy-watchdog enable
+/etc/init.d/onenetshare-campus-auth enable
 exit 0
