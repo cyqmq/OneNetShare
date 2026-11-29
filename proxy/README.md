@@ -2,6 +2,8 @@
 
 Go 单文件二进制，双端部署：OpenWrt 网关透明劫持（REDIRECT 模式）+ Windows 本地正向代理（forward 模式）。
 
+> 默认配置为“校园网识别验证模式”：代理与只读 `monitor` 开启，DeviceForge、Header 规则、Captive 处置、IPv6/Portal/出站封堵、TTL/IPID/TCP 归一化与 TUN 均默认关闭。先观察校园网是否能识别到共享/代理，确认后再手动开启对应防护。
+
 ## 核心能力
 
 - **HTTP（80）明文改写**：识别请求后按规则重写 `User-Agent` / `Accept-*` / `Referer` / `Origin` / `sec-ch-ua*` / `Sec-Fetch-*` 等；TUN 模式按原始 Header 长度等长写回，避免包长变化。等长模式只改写已有 Header；新增画像头仅在删除头留下的空间足够时写入，不足时优先保持包长不变
@@ -173,7 +175,8 @@ OpenWrt 骨架参考 `BadGhost520/ESurfingClient-CVersion`（Apache-2.0）的 UC
     "enabled": true,           // 核心监控总开关
     "ttl": true,               // Windows 侧 WinDivert 只读 TTL 对比
     "ua": true,                // 记录原始/改写后 HTTP User-Agent
-    "tls": true                // 被动记录 ClientHello SNI/JA3
+    "tls": true,               // 被动记录 ClientHello SNI/JA3
+    "dns": true                // Windows 侧 WinDivert 只读 DNS:53 监控
   },
   "outbound_guard": {
     "enabled": false,          // 默认关闭；启用后按端口/广播/组播丢弃并计数
@@ -189,7 +192,7 @@ OpenWrt 骨架参考 `BadGhost520/ESurfingClient-CVersion`（Apache-2.0）的 UC
     "mss_clamp": 1460
   },
   "tun": {
-    "enabled": true,
+    "enabled": false,
     "name": "OneNetShare Tunnel",
     "ip": "10.66.0.1",
     "gateway_ip": "10.66.0.2",
@@ -202,18 +205,18 @@ OpenWrt 骨架参考 `BadGhost520/ESurfingClient-CVersion`（Apache-2.0）的 UC
     "ua_preset": "chrome-158-windows",
     "user_agent_override": "",
     "ipv6_policy": "block",
-    "ipv6_guard_enabled": true,
+    "ipv6_guard_enabled": false,
     "deviceforge": {
-     "enabled": true,
+     "enabled": false,
      "target_os": "windows-11",
-     "headers": true,
-     "udp": {"enabled": true, "listen": "0.0.0.0:18500", "all_ports": true, "target_ports": [53, 123, 443, 5353]},
-      "dns": {"enabled": true, "embedded": true, "cache_size": 4096, "strip_edns": true, "force_tcp": false, "min_ttl": 60, "max_ttl": 86400, "upstream_servers": ["1.1.1.1"]},
-     "ntp": {"enabled": true, "server": "pool.ntp.org", "rewrite_refid": true},
-     "mdns": {"enabled": true, "hostname": "gateway", "service": "_workstation._tcp.local"},
-     "dhcp": {"enabled": true, "vendor_class": "MSFT 5.0", "client_id": ""},
+     "headers": false,
+     "udp": {"enabled": false, "listen": "0.0.0.0:18500", "all_ports": true, "target_ports": [53, 123, 443, 5353]},
+      "dns": {"enabled": false, "embedded": true, "cache_size": 4096, "strip_edns": true, "force_tcp": false, "min_ttl": 60, "max_ttl": 86400, "upstream_servers": ["1.1.1.1"]},
+     "ntp": {"enabled": false, "server": "pool.ntp.org", "rewrite_refid": true},
+     "mdns": {"enabled": false, "hostname": "gateway", "service": "_workstation._tcp.local"},
+     "dhcp": {"enabled": false, "vendor_class": "MSFT 5.0", "client_id": ""},
      "captive": {
-       "enabled": true,
+       "enabled": false,
        "mode": "reply",
        "dns_domains": ["captive.apple.com", "www.msftconnecttest.com", "connectivitycheck.gstatic.com"],
        "domains": ["captive.apple.com", "www.msftconnecttest.com", "www.google.com"],
@@ -232,7 +235,7 @@ OpenWrt 骨架参考 `BadGhost520/ESurfingClient-CVersion`（Apache-2.0）的 UC
   },
   "rules": [
     {
-      "enabled": true,          // 规则开关
+      "enabled": false,         // 默认关闭；验证完成后再开启
       "domains": ["*.example.com", "example.com"],
       "path_prefix": "/api",    // 可选
       "profile": "my-profile",  // 套用画像
@@ -243,6 +246,8 @@ OpenWrt 骨架参考 `BadGhost520/ESurfingClient-CVersion`（Apache-2.0）的 UC
   ]
 }
 ```
+
+默认配置只保留代理与只读监控，所有主动改写/封堵开关均关闭：先验证校园网是否能识别到共享或代理，确认依据后再逐项开启防护。旧配置文件中已开启的开关不会被自动改写。
 
 内置画像按“单一画像源”生成：UA、`sec-ch-ua`、`sec-ch-ua-full-version-list`、`sec-ch-ua-mobile` 与平台版本都来自同一浏览器版本/平台；Firefox 与 Safari 不携带 Chromium Client Hints。`ua_preset` 从内置 UA 库选择预设并自动套用完整 Header，不需要手输 UA；`user_agent_override` 仅保留给旧配置兼容。规则的 `profile: "default"` 会跟随 `default_profile`。`ipv6_guard_enabled` 是 Windows GUI 侧的 IPv6 转发封禁总开关，`ipv6_policy` 是封禁策略键：开关启用且检测到公网 IPv6 时，`block` 丢弃全部转发 IPv6，`ula-only` 仅允许 ULA/Link-local，`allow` 显式放弃该保护；`hotspot-proxy` 本身不实现 IPv6 转发封禁。`outbound_guard` 默认关闭，示例端口仅覆盖 QUIC、DoT、LLMNR、WS-D、NetBIOS 等旁路；全局 TUN 模式由代理层执行，Windows ICS 模式由 GUI 的 WinDivert 转发层执行，未在热点启动时启用时只影响配置，不改包。
 

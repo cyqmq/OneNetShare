@@ -5,13 +5,12 @@
 uci -q batch <<EOF
 delete ttl-normalize
 add ttl-normalize settings
-set ttl-normalize.@settings[0].enabled='1'
+set ttl-normalize.@settings[0].enabled='0'
 set ttl-normalize.@settings[0].ttl='64'
 set ttl-normalize.@settings[0].wan_iface=''
 commit ttl-normalize
 EOF
 
-# 如系统存在 ttl-normalize.sh，则立即应用一次
-[ -x /usr/bin/ttl-normalize.sh ] && /usr/bin/ttl-normalize.sh start >/dev/null 2>&1
+# 默认仅验证校园网是否可识别；确认后再手动执行 ttl-normalize.sh start
 
 exit 0

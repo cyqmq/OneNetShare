@@ -5,6 +5,7 @@
 - Windows 原型：创建 WiFi 热点 + ICS 共享
 - OpenWrt / iStoreOS 目标：TTL/Hop Limit 出口归一化 → 详见 [`openwrt/README.md`](openwrt/README.md)
 - 透明代理 + DeviceForge → 详见 [`proxy/README.md`](proxy/README.md)
+- 当前默认：校园网识别验证模式。代理与只读监控开启；DeviceForge、Header 规则、Captive 处置、IPv6/Portal/出站封堵、TTL/IPID/TCP 归一化与 TUN 默认关闭，验证后再手动开启防护。
 
 ## Windows 与 OpenWrt / iStoreOS 功能差异
 

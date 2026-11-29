@@ -94,8 +94,8 @@ namespace WifiHotspot
             return new ProxySettings
             {
                 Enabled = GetBool(root, "enabled", true),
-                DeviceForgeEnabled = GetBool(deviceforge, "enabled", true),
-                Headers = GetBool(deviceforge, "headers", true),
+                DeviceForgeEnabled = GetBool(deviceforge, "enabled", false),
+                Headers = GetBool(deviceforge, "headers", false),
                 Udp = GetBool(udp, "enabled", false),
                 Dns = GetBool(dns, "enabled", false),
                 DnsEmbedded = GetBool(dns, "embedded", true),
@@ -107,7 +107,7 @@ namespace WifiHotspot
                 Ntp = GetBool(ntp, "enabled", false),
                 Mdns = GetBool(mdns, "enabled", false),
                 Dhcp = GetBool(dhcp, "enabled", false),
-                Captive = GetBool(captive, "enabled", true),
+                Captive = GetBool(captive, "enabled", false),
                 AutoStartProxy = GetBool(root, "gui_auto_start_proxy", true),
                 NetworkEnabled = GetBool(network, "enabled", false),
                 NetworkTTL = GetInt(network, "ttl", RecommendedTTL(profile)),
@@ -128,7 +128,7 @@ namespace WifiHotspot
                 UAPreset = GetString(root, "ua_preset", ""),
                 UserAgentOverride = GetString(root, "user_agent_override", ""),
                 IPv6Policy = GetString(root, "ipv6_policy", "block"),
-                IPv6GuardEnabled = GetBool(root, "ipv6_guard_enabled", true),
+                IPv6GuardEnabled = GetBool(root, "ipv6_guard_enabled", false),
                 PortalBlockEnabled = GetBool(root, "portal_block_enabled", false),
                 PortalPrimaryIP = GetString(root, "portal_primary_ip", ""),
                 PortalSecondaryIP = GetString(root, "portal_secondary_ip", ""),
@@ -477,7 +477,7 @@ namespace WifiHotspot
   ""ua_preset"": ""chrome-158-windows"",
   ""user_agent_override"": """",
   ""ipv6_policy"": ""block"",
-  ""ipv6_guard_enabled"": true,
+  ""ipv6_guard_enabled"": false,
   ""portal_block_enabled"": false,
   ""portal_primary_ip"": """",
   ""portal_secondary_ip"": """",
@@ -496,15 +496,15 @@ namespace WifiHotspot
   ""tun"": { ""enabled"": false, ""name"": ""OneNetShare Tunnel"", ""ip"": ""10.66.0.1"", ""gateway_ip"": ""10.66.0.2"", ""prefix_len"": 24, ""route"": true, ""upstream_interface"": """", ""ttl"": 128 },
   ""log"": { ""level"": ""info"", ""file"": "" },
   ""deviceforge"": {
-    ""enabled"": true,
+    ""enabled"": false,
     ""target_os"": ""windows-11"",
-    ""headers"": true,
+    ""headers"": false,
     ""udp"": { ""enabled"": false },
     ""dns"": { ""enabled"": false, ""embedded"": true, ""cache_size"": 4096, ""strip_edns"": true, ""force_tcp"": false, ""min_ttl"": 60, ""max_ttl"": 86400, ""upstream_servers"": [""1.1.1.1""] },
     ""ntp"": { ""enabled"": false },
     ""mdns"": { ""enabled"": false },
     ""dhcp"": { ""enabled"": false },
-    ""captive"": { ""enabled"": true, ""mode"": ""reply"" }
+    ""captive"": { ""enabled"": false, ""mode"": ""reply"" }
   },
   ""profiles"": {},
   ""rules"": []

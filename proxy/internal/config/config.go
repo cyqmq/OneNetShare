@@ -453,7 +453,7 @@ func DefaultJSON() string {
     "upstream_interface": "",
     "ttl": 128
   },
-  "monitor": {"enabled": true, "ttl": true, "ua": true, "tls": true},
+  "monitor": {"enabled": true, "ttl": true, "ua": true, "tls": true, "dns": true},
   "outbound_guard": {
     "enabled": false,
     "udp_ports": [443, 137, 138, 5355, 3702, 853],
@@ -462,22 +462,22 @@ func DefaultJSON() string {
     "block_multicast": true
   },
   "deviceforge": {
-    "enabled": true,
+    "enabled": false,
     "target_os": "windows-11",
-    "headers": true,
+    "headers": false,
     "udp": {
-      "enabled": true,
+      "enabled": false,
       "listen": "0.0.0.0:18500",
       "all_ports": true,
       "target_ports": [53, 123, 443, 5353],
       "listen_ports": {"53": 18053, "123": 18123, "443": 18443, "5353": 23353}
     },
-    "dns": {"enabled": true, "embedded": true, "cache_size": 4096, "strip_edns": true, "force_tcp": false, "min_ttl": 60, "max_ttl": 86400, "upstream_servers": ["1.1.1.1"]},
-    "ntp": {"enabled": true, "server": "pool.ntp.org", "rewrite_refid": true},
-    "mdns": {"enabled": true, "hostname": "gateway", "service": "_workstation._tcp.local"},
-    "dhcp": {"enabled": true, "vendor_class": "MSFT 5.0", "client_id": ""},
+    "dns": {"enabled": false, "embedded": true, "cache_size": 4096, "strip_edns": true, "force_tcp": false, "min_ttl": 60, "max_ttl": 86400, "upstream_servers": ["1.1.1.1"]},
+    "ntp": {"enabled": false, "server": "pool.ntp.org", "rewrite_refid": true},
+    "mdns": {"enabled": false, "hostname": "gateway", "service": "_workstation._tcp.local"},
+    "dhcp": {"enabled": false, "vendor_class": "MSFT 5.0", "client_id": ""},
     "captive": {
-      "enabled": true,
+      "enabled": false,
       "mode": "reply",
       "domains": ["captive.apple.com", "www.msftconnecttest.com", "connectivitycheck.gstatic.com", "detectportal.firefox.com", "www.google.com"],
       "dns_domains": ["captive.apple.com", "www.msftconnecttest.com", "connectivitycheck.gstatic.com", "detectportal.firefox.com", "nmcheck.gnome.org"],
@@ -500,7 +500,7 @@ func DefaultJSON() string {
   "rules": [
     {
       "name": "default",
-      "enabled": true,
+      "enabled": false,
       "domains": ["*"],
       "profile": "chrome-win11",
       "set_headers": {

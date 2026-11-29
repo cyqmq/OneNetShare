@@ -8,13 +8,14 @@
   "ua_preset": "chrome-158-windows",
   "user_agent_override": "",
   "ipv6_policy": "block",
-  "ipv6_guard_enabled": true,
+  "ipv6_guard_enabled": false,
   "auto_reload": true,
   "monitor": {
     "enabled": true,
     "ttl": true,
     "ua": true,
-    "tls": true
+    "tls": true,
+    "dns": true
   },
   "outbound_guard": {
     "enabled": false,
@@ -47,11 +48,11 @@
     "file": ""
   },
   "deviceforge": {
-    "enabled": true,
+    "enabled": false,
     "target_os": "windows-11",
-    "headers": true,
+    "headers": false,
     "udp": {
-      "enabled": true,
+      "enabled": false,
       "listen": "0.0.0.0:18500",
       "all_ports": true,
       "target_ports": [53, 123, 443, 5353],
@@ -63,7 +64,7 @@
       }
     },
     "dns": {
-      "enabled": true,
+      "enabled": false,
       "embedded": true,
       "cache_size": 4096,
       "strip_edns": true,
@@ -73,22 +74,22 @@
       "upstream_servers": ["1.1.1.1"]
     },
     "ntp": {
-      "enabled": true,
+      "enabled": false,
       "server": "pool.ntp.org",
       "rewrite_refid": true
     },
     "mdns": {
-      "enabled": true,
+      "enabled": false,
       "hostname": "gateway",
       "service": "_workstation._tcp.local"
     },
     "dhcp": {
-      "enabled": true,
+      "enabled": false,
       "vendor_class": "MSFT 5.0",
       "client_id": ""
     },
     "captive": {
-      "enabled": true,
+      "enabled": false,
       "mode": "reply",
       "domains": ["captive.apple.com", "www.msftconnecttest.com", "connectivitycheck.gstatic.com", "detectportal.firefox.com", "www.google.com"],
       "dns_domains": ["captive.apple.com", "www.msftconnecttest.com", "connectivitycheck.gstatic.com", "detectportal.firefox.com", "nmcheck.gnome.org"],
@@ -120,7 +121,7 @@
   "rules": [
     {
       "name": "default-all",
-      "enabled": true,
+      "enabled": false,
       "domains": ["*"],
       "profile": "default",
       "set_headers": {},
@@ -129,7 +130,7 @@
     },
     {
       "name": "api-domain",
-      "enabled": true,
+      "enabled": false,
       "domains": ["*.example.com", "example.com"],
       "profile": "corp-windows",
       "set_headers": {
@@ -141,7 +142,7 @@
     },
     {
       "name": "mobile-subdomain",
-      "enabled": true,
+      "enabled": false,
       "domains": ["m.example.com"],
       "path_prefix": "/api",
       "profile": "mobile-android",

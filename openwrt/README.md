@@ -6,6 +6,8 @@
 
 方案在 **出口（POSTROUTING）统一重置为固定 TTL**，IPv4 用 `--ttl-set`，IPv6 用 `--hl-set` / `hoplimit set`，消除 64/63、128/127 差异。
 
+> 当前默认策略是“先验证校园网是否可识别”：UCI `enabled='0'`，不自动加载 nftables include，也不在首次启动时应用 TTL 归一化。确认需要收敛 TTL 后再手动启用；IPK 内仅附带 `50-ttl-normalize.nft.example` 示例。
+
 ## 文件说明
 
 | 文件 | 用途 |

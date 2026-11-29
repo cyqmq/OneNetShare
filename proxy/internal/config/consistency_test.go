@@ -31,6 +31,25 @@ func TestCheckIdentityDefaultIsCoherent(t *testing.T) {
 	}
 }
 
+func TestDefaultJSONKeepsPrivacyProtectionsOff(t *testing.T) {
+	cfg := loadTestConfig(t, DefaultJSON())
+	if !cfg.Enabled || !cfg.Monitor.IsEnabled() {
+		t.Fatalf("默认应保留代理与只读监控: enabled=%t monitor=%t", cfg.Enabled, cfg.Monitor.IsEnabled())
+	}
+	if cfg.Network.Enabled || cfg.TUN.Enabled || cfg.OutboundGuard.IsEnabled() {
+		t.Fatalf("默认应关闭网络层与出站防护: network=%t tun=%t outbound=%t", cfg.Network.Enabled, cfg.TUN.Enabled, cfg.OutboundGuard.IsEnabled())
+	}
+	df := cfg.DeviceForge
+	if df.Enabled || df.Headers || df.UDP.Enabled || df.DNS.Enabled || df.NTP.Enabled || df.MDNS.Enabled || df.DHCP.Enabled || df.Captive.Enabled {
+		t.Fatalf("默认应关闭 DeviceForge 全部子模块: %+v", df)
+	}
+	for _, rule := range cfg.Rules {
+		if rule.Enabled {
+			t.Fatalf("默认规则应全部关闭: %s", rule.Name)
+		}
+	}
+}
+
 func TestCheckIdentityDetectsCrossProfileMismatch(t *testing.T) {
 	cfg := loadTestConfig(t, `{
 		"default_profile":"chrome-android",

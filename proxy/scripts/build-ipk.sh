@@ -50,7 +50,7 @@ while IFS='|' read -r label arch goarch goarm gomips binary_name; do
   pkg="$WORK/$label"
   data="$pkg/data"
   control="$pkg/control"
-  mkdir -p "$data/etc/hotspot-proxy" "$data/etc/init.d" "$data/etc/config" "$data/etc/uci-defaults" "$data/etc/nftables.d" "$data/usr/bin" "$data/usr/lib/onenetshare" "$data/usr/share/doc/onenetshare" "$data/tmp/luci-staging/new/view" "$data/tmp/luci-staging/new/menu.d" "$data/tmp/luci-staging/new/acl.d" "$data/tmp/luci-staging/legacy/controller" "$data/tmp/luci-staging/legacy/view/onenetshare" "$data/tmp/luci-staging/legacy/model/cbi/onenetshare" "$control"
+  mkdir -p "$data/etc/hotspot-proxy" "$data/etc/init.d" "$data/etc/config" "$data/etc/uci-defaults" "$data/usr/bin" "$data/usr/lib/onenetshare" "$data/usr/share/doc/onenetshare" "$data/tmp/luci-staging/new/view" "$data/tmp/luci-staging/new/menu.d" "$data/tmp/luci-staging/new/acl.d" "$data/tmp/luci-staging/legacy/controller" "$data/tmp/luci-staging/legacy/view/onenetshare" "$data/tmp/luci-staging/legacy/model/cbi/onenetshare" "$control"
 
   cp "$binary" "$data/usr/bin/hotspot-proxy"
   cp "$PROXY_DIR/configs/config.json" "$data/etc/hotspot-proxy/config.json"
@@ -66,7 +66,7 @@ while IFS='|' read -r label arch goarch goarm gomips binary_name; do
   cp "$PROXY_DIR/ipk/data/etc/init.d/hotspot-proxy-watchdog" "$data/etc/init.d/hotspot-proxy-watchdog"
   cp "$PROXY_DIR/ipk/data/etc/config/hotspot-proxy" "$data/etc/config/hotspot-proxy"
   cp "$REPO_DIR/openwrt/etc/uci-defaults/99-ttl-normalize" "$data/etc/uci-defaults/99-ttl-normalize"
-  cp "$REPO_DIR/openwrt/etc/nftables.d/50-ttl-normalize.nft" "$data/etc/nftables.d/50-ttl-normalize.nft"
+  cp "$REPO_DIR/openwrt/etc/nftables.d/50-ttl-normalize.nft" "$data/usr/share/doc/onenetshare/50-ttl-normalize.nft.example"
   cp "$REPO_DIR/openwrt/ttl-normalize.sh" "$data/usr/bin/ttl-normalize.sh"
   cp "$REPO_DIR/openwrt/ttl-normalize.nft" "$data/etc/ttl-normalize.nft"
   cp "$REPO_DIR/README.md" "$data/usr/share/doc/onenetshare/README-project.md"
@@ -82,7 +82,7 @@ while IFS='|' read -r label arch goarch goarm gomips binary_name; do
   cp "$PROXY_DIR/ipk/luci/rootfs-legacy/model/cbi/onenetshare/portal.lua" "$data/tmp/luci-staging/legacy/model/cbi/onenetshare/"
 
   chmod 0755 "$data/usr/bin/hotspot-proxy" "$data/usr/bin/ttl-normalize.sh" "$data/etc/init.d/hotspot-proxy" "$data/etc/init.d/hotspot-proxy-watchdog" "$data/etc/uci-defaults/99-ttl-normalize" "$data/usr/lib/onenetshare/setup-openwrt.sh" "$data/usr/lib/onenetshare/setup-capture.sh" "$data/usr/lib/onenetshare/portal-block.sh" "$data/usr/lib/onenetshare/run-proxy.sh" "$data/usr/lib/onenetshare/probe.sh" "$data/usr/lib/onenetshare/watchdog.sh" "$data/usr/lib/onenetshare/luci.sh"
-  chmod 0644 "$data/etc/hotspot-proxy/config.json" "$data/etc/hotspot-proxy/managedroutes.json" "$data/etc/config/hotspot-proxy" "$data/etc/ttl-normalize.nft" "$data/etc/nftables.d/50-ttl-normalize.nft"
+  chmod 0644 "$data/etc/hotspot-proxy/config.json" "$data/etc/hotspot-proxy/managedroutes.json" "$data/etc/config/hotspot-proxy" "$data/etc/ttl-normalize.nft" "$data/usr/share/doc/onenetshare/50-ttl-normalize.nft.example"
 
   sed "s/@ARCH@/$arch/" "$PROXY_DIR/ipk/control/control.in" > "$control/control"
   cp "$PROXY_DIR/ipk/control/conffiles" "$control/conffiles"
