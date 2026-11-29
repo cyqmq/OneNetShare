@@ -41,7 +41,7 @@ sh setup-openwrt.sh platform
 `aarch64_cortex-a53` 设备可直接使用内置 ESurfingClient 的单文件 APK：
 
 ```sh
-apk add --allow-untrusted --no-cache --overwrite /tmp/onenetshare-hotspot-proxy_1.0.0-r4_aarch64_cortex-a53.apk
+apk add --allow-untrusted --no-cache --overwrite /tmp/onenetshare-hotspot-proxy_1.0.0-r5_aarch64_cortex-a53.apk
 ```
 
 安装后只需在 LuCI `OneNetShare > 校园网自动认证` 页填写校园网账号密码并保存配置，再按需要启用/启动自动认证；无需另行安装上游 ESurfingClient 包。

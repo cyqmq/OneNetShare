@@ -57,6 +57,12 @@ function writeFile(path, data) {
     });
 }
 
+function delay(ms) {
+    return new Promise(function(resolve) {
+        setTimeout(resolve, ms);
+    });
+}
+
 function defaultConfig() {
     return {
         enabled: true,
@@ -637,13 +643,14 @@ return view.extend({
                 return execAction('campus-auth-save');
             })
             .then(function() {
-                uci.set('hotspot-proxy', 'campus_auth', 'enabled', self.enabled ? '1' : '0');
-                return uci.save().then(function() { return uci.apply(); });
+                return execAction(self.enabled ? 'campus-auth-enable' : 'campus-auth-disable');
             })
             .then(function() {
                 if (!apply)
                     return null;
-                return execAction('campus-auth-restart');
+                return execAction('campus-auth-restart').then(function() {
+                    return delay(2000);
+                });
             })
             .then(function() {
                 self.config.accounts.forEach(function(account) { account.password = ''; });

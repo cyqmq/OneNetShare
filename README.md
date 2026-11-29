@@ -46,7 +46,7 @@
 - Captive 探针 Header 清理：HTTP 探测请求清除 `Referer`、`Origin`、`Accept*`、`Sec-Fetch-*`、`Priority`、`Upgrade-Insecure-Requests`，并把本机代理探针与 LAN/TUN 转发请求分别计数；`/status` 输出 `header_plane=local=... forward=... captive_scrub=... leak_scrub=...`，GUI 一键测试显示本机/转发两平面证据
 - 会话计时与运行时证据：GUI 显示最近热点启动耗时、停止时显示最近在线时长；代理 `/status` 输出 `runtime=uptime_seconds=... start_time=... config_reloads=... last_reload_age_seconds=...`
 - OpenWrt / iStoreOS 运维：服务骨架参考 ESurfingClient-CVersion（Apache-2.0），采用 UCI 指向 JSON 配置目录、procd `respawn`、独立进程/API 看门狗、连通性探测与 `run.log` 时间戳归档；安装规则幂等，脚本提供 `platform`/`status`/`reset-counters`，自动识别 fw3/fw4 与 `iptables`/`iptables-nft`/`iptables-legacy`，输出 nat/mangle/filter 计数器并检测 MTK HNAT/PPE 绕过风险；Release 另附 x86_64、ARMv5、ARMv7-A、ARM64 资产适配 iStoreOS/OpenWrt 多架构设备
-- OpenWrt 24.10 及更早固件使用 `.ipk`；25.12+ 使用 `apk` 与 ADB v3 `.apk`，当前 Release 另附 `aarch64_cortex-a53` APK（`1.0.0-r4`），已内置 ESurfingClient，离线安装用 `apk add --allow-untrusted --no-cache <apk-file>`
+- OpenWrt 24.10 及更早固件使用 `.ipk`；25.12+ 使用 `apk` 与 ADB v3 `.apk`，当前 Release 另附 `aarch64_cortex-a53` APK（`1.0.0-r5`），已内置 ESurfingClient，离线安装用 `apk add --allow-untrusted --no-cache <apk-file>`
 - OpenWrt/iStoreOS LuCI 新增“校园网识别”页：汇总 UA/TLS、DNS、TTL、画像一致性与 Captive 处置证据，显示“疑似已识别/暂未识别/证据不足”，并附证据日志与连通性探测入口
 - OpenWrt/iStoreOS 可选校园网自动认证：APK 内置 ESurfingClient，IPK 仍调用设备上的 ESurfingClient 客户端；凭据文件使用 AES-256-CBC/PBKDF2 加密保存，仅在运行时解密到 tmpfs，可在“校园网自动认证”页保存凭据、查看状态与执行启动/停止/重启；页面布局参考上游 ESurfingClient LuCI，分为常规/账号/日志
 - 新版控制台 UI：左侧导航栏只放页面入口（仪表盘/热点配置/功能开关/运行监控/代理设置/环境检测）；顶栏缩为全局状态条；诊断报告作为仪表盘操作，不再占用侧边栏

@@ -67,6 +67,14 @@ case "$action" in
   prepare)
     prepare_runtime || exit 1
     ;;
+  enable)
+    uci -q set hotspot-proxy.campus_auth.enabled=1 2>/dev/null
+    uci commit hotspot-proxy 2>/dev/null
+    ;;
+  disable)
+    uci -q set hotspot-proxy.campus_auth.enabled=0 2>/dev/null
+    uci commit hotspot-proxy 2>/dev/null
+    ;;
   save)
     require_openssl || exit 1
     prepare_runtime || exit 1
@@ -110,8 +118,13 @@ case "$action" in
       exit 1
     fi
     ;;
-  start|stop|restart)
-    /etc/init.d/onenetshare-campus-auth "$action" 2>&1
+  start|stop)
+    nohup /etc/init.d/onenetshare-campus-auth "$action" >/dev/null 2>&1 &
+    echo "campus auth $action requested"
+    ;;
+  restart)
+    nohup /etc/init.d/onenetshare-campus-auth restart >/dev/null 2>&1 &
+    echo "campus auth restart requested"
     ;;
   status)
     enabled="$(uci -q get hotspot-proxy.campus_auth.enabled 2>/dev/null)"

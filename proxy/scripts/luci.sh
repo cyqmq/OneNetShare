@@ -80,6 +80,12 @@ case "$action" in
   campus-auth-restart)
     sh /usr/lib/onenetshare/campus-auth.sh restart 2>&1
     ;;
+  campus-auth-enable)
+    sh /usr/lib/onenetshare/campus-auth.sh enable 2>&1
+    ;;
+  campus-auth-disable)
+    sh /usr/lib/onenetshare/campus-auth.sh disable 2>&1
+    ;;
   campus-auth-log)
     sh /usr/lib/onenetshare/campus-auth.sh log 2>&1
     ;;
