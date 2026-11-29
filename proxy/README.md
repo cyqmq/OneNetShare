@@ -150,6 +150,8 @@ bash scripts/build-ipk.sh build/ipk
 
 脚本会生成 x86/x64/ARMv5/ARMv7-A/ARM64/MIPSLE 六个单文件 IPK，每个包都包含代理、procd 服务与看门狗、UCI 配置、探测/日志脚本、CLI 脚本和 LuCI 管理页面；架构字段使用常见 opkg 架构名，设备架构不一致时请用 `opkg print-architecture` 核对并调整模板。
 
+OpenWrt 25.12+ 使用 `apk` 与 ADB v3 `.apk`；Release 当前提供 `aarch64_cortex-a53` 的 APK，离线安装用 `apk add --allow-untrusted --no-cache /tmp/<apk-file>`。24.10 及更早固件继续使用上面的 `.ipk`。构建 APK 需要 `apk-tools` 3.x（提供 `mkpkg`）与 `unshare` 或 root 权限，执行 `bash scripts/build-apk.sh <release-dir> <apk-tools-bin> aarch64_cortex-a53`。
+
 ### OpenWrt UCI 参数
 
 `/etc/config/hotspot-proxy` 的 `config global 'config'` 控制服务骨架，`config hotspot-proxy 'portal'` 仍保存 Portal 白名单：
