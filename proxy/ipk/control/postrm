@@ -1,4 +1,17 @@
 #!/bin/sh
 [ -n "$IPKG_INSTROOT" ] && exit 0
 rm -f /etc/hotspot-proxy/managedroutes.state.json /etc/hotspot-proxy/config.json.bak
+[ "$PKG_UPGRADE" = "1" ] && exit 0
+rm -f /usr/lib/lua/luci/controller/onenetshare.lua
+rm -f /usr/lib/lua/luci/view/onenetshare/status.htm
+rmdir /usr/lib/lua/luci/view/onenetshare 2>/dev/null
+rm -f /usr/lib/lua/luci/model/cbi/onenetshare/portal.lua
+rmdir /usr/lib/lua/luci/model/cbi/onenetshare 2>/dev/null
+rm -f /www/luci-static/resources/view/onenetshare.js
+rm -f /www/luci-static/resources/view/onenetshare-config.js
+rm -f /usr/share/luci/menu.d/luci-app-onenetshare.json
+rm -f /usr/share/rpcd/acl.d/luci-app-onenetshare.json
+rm -rf /tmp/luci-staging/new/view/onenetshare.js /tmp/luci-staging/new/view/onenetshare-config.js /tmp/luci-staging/new/menu.d/luci-app-onenetshare.json /tmp/luci-staging/new/acl.d/luci-app-onenetshare.json
+rm -rf /tmp/luci-staging/legacy/controller/onenetshare.lua /tmp/luci-staging/legacy/view/onenetshare/status.htm /tmp/luci-staging/legacy/model/cbi/onenetshare/portal.lua
+rm -rf /var/log/hotspot-proxy
 exit 0

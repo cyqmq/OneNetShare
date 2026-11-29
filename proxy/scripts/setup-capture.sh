@@ -18,7 +18,17 @@ PORTAL_BLOCK_NO_AUTORUN=1
 unset PORTAL_BLOCK_NO_AUTORUN
 detect_iptables
 
+install_helpers() {
+    mkdir -p /usr/lib/onenetshare
+    for helper in run-proxy.sh probe.sh watchdog.sh luci.sh; do
+        [ -f "$SCRIPT_DIR/$helper" ] || continue
+        cp "$SCRIPT_DIR/$helper" "/usr/lib/onenetshare/$helper"
+    done
+    chmod 0755 /usr/lib/onenetshare/*.sh 2>/dev/null
+}
+
 install_tun() {
+    install_helpers
     # 加载 tun 模块
     modprobe tun 2>/dev/null
     [ -e /dev/net/tun ] || { echo "缺少 /dev/net/tun，请先 modprobe tun"; return 1; }
@@ -49,6 +59,7 @@ c['deviceforge'] = {
 json.dump(c, open('/etc/hotspot-proxy/config.json','w'), indent=2)
 PYEOF
 
+    if [ ! -x /etc/init.d/hotspot-proxy ]; then
     cat > /etc/init.d/hotspot-proxy <<'EOF'
 #!/bin/sh /etc/rc.common
 START=96
@@ -58,13 +69,19 @@ USE_PROCD=1
 start_service() {
     modprobe tun 2>/dev/null
     procd_open_instance
-    procd_set_param command /usr/bin/hotspot-proxy --config /etc/hotspot-proxy/config.json
-    procd_set_param respawn 3600 5 0
-    procd_set_param stdout 1
-    procd_set_param stderr 1
+    if [ -x /usr/lib/onenetshare/run-proxy.sh ]; then
+        procd_set_param command /usr/lib/onenetshare/run-proxy.sh
+    else
+        procd_set_param command /usr/bin/hotspot-proxy --config /etc/hotspot-proxy/config.json
+    fi
+    procd_set_param respawn 60 5 5
+    procd_set_param term_timeout 15
+    procd_set_param stdout 0
+    procd_set_param stderr 0
     procd_close_instance
 }
 EOF
+    fi
     ip rule add fwmark 0x2 lookup main pref 100 2>/dev/null
     ip route add default dev tun0 table 101 2>/dev/null
     ip rule add pref 200 lookup 101 2>/dev/null
@@ -108,6 +125,8 @@ install_redirect() {
 }
 
 uninstall() {
+    /etc/init.d/hotspot-proxy-watchdog stop 2>/dev/null
+    /etc/init.d/hotspot-proxy-watchdog disable 2>/dev/null
     /etc/init.d/hotspot-proxy stop 2>/dev/null
     /etc/init.d/hotspot-proxy disable 2>/dev/null
     "$IPTABLES" -t mangle -D PREROUTING -j HOTSPOT_TPROXY 2>/dev/null

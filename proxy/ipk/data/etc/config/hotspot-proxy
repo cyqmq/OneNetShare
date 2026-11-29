@@ -1,3 +1,11 @@
+config global 'config'
+	option dir '/etc/hotspot-proxy'
+	option log_dir '/var/log/hotspot-proxy'
+	option enabled '1'
+	option watchdog '1'
+	option watchdog_interval '30'
+	option probe_hosts 'connectivitycheck.platform.hicloud.com|183.61.185.93,125.88.255.53 connect.rom.miui.com|202.69.4.32,220.181.104.183'
+
 config hotspot-proxy 'portal'
 	option primary_ip ''
 	option secondary_ip ''

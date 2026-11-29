@@ -109,6 +109,12 @@ proxy/
 ├── scripts/
 │   ├── build-ipk.sh                # 多架构 IPK 构建脚本
 │   ├── setup-openwrt.sh
+│   ├── setup-capture.sh
+│   ├── portal-block.sh
+│   ├── run-proxy.sh                # procd wrapper + log rotation
+│   ├── probe.sh                    # UCI/路由/连通性探测
+│   ├── watchdog.sh                 # 进程与 API 看门狗
+│   ├── luci.sh                     # LuCI 操作入口
 │   └── run-windows.bat
 └── build/                          # 交叉编译产物
 ```
@@ -140,7 +146,20 @@ GOOS=windows GOARCH=386 CGO_ENABLED=0 go build -o build/hotspot-proxy-win-x86.ex
 bash scripts/build-ipk.sh build/ipk
 ```
 
-脚本会生成 x86/x64/ARMv5/ARMv7-A/ARM64/MIPSLE 六个单文件 IPK，每个包都包含代理、CLI 脚本和 LuCI 管理页面；架构字段使用常见 opkg 架构名，设备架构不一致时请用 `opkg print-architecture` 核对并调整模板。
+脚本会生成 x86/x64/ARMv5/ARMv7-A/ARM64/MIPSLE 六个单文件 IPK，每个包都包含代理、procd 服务与看门狗、UCI 配置、探测/日志脚本、CLI 脚本和 LuCI 管理页面；架构字段使用常见 opkg 架构名，设备架构不一致时请用 `opkg print-architecture` 核对并调整模板。
+
+### OpenWrt UCI 参数
+
+`/etc/config/hotspot-proxy` 的 `config global 'config'` 控制服务骨架，`config hotspot-proxy 'portal'` 仍保存 Portal 白名单：
+
+- `dir`：JSON 配置目录，默认 `/etc/hotspot-proxy`；JSON 不放在 `/etc/config`，避免被 UCI 当配置文件解析。
+- `log_dir`：运行日志目录，默认 `/var/log/hotspot-proxy`；`run.log` 启动/崩溃重启时按时间戳归档，最多保留 10 份。
+- `enabled`：代理服务总开关，默认 `1`。
+- `watchdog`：独立看门狗服务开关，默认 `1`；只检查代理进程与 `/status`，异常时重启代理，不改转发规则。
+- `watchdog_interval`：看门狗检查间隔，默认 30 秒。
+- `probe_hosts`：连通性探测目标，默认取自 ESurfingClient-CVersion 的两组 Portal 探测域名/IP；格式为 `域名|IP1,IP2`，多个目标空格分隔。
+
+OpenWrt 骨架参考 `BadGhost520/ESurfingClient-CVersion`（Apache-2.0）的 UCI→JSON 目录、procd、日志归档与 LuCI 双栈 staging 思路实现。
 
 ## 配置说明
 
@@ -280,7 +299,7 @@ Windows 网络层归一化使用 WinDivert 2.x：Windows 发行包已附带官�
 
 ```sh
 scp build/hotspot-proxy-openwrt-x86 root@192.168.1.1:/usr/bin/hotspot-proxy
-scp scripts/setup-openwrt.sh scripts/setup-capture.sh scripts/portal-block.sh configs/config.json root@192.168.1.1:/root/
+scp scripts/setup-openwrt.sh scripts/setup-capture.sh scripts/portal-block.sh scripts/run-proxy.sh scripts/probe.sh scripts/watchdog.sh scripts/luci.sh configs/config.json root@192.168.1.1:/root/
 ssh root@192.168.1.1 'PORTAL_PRIMARY_IP=10.0.0.1 PORTAL_SECONDARY_IP=10.0.0.2 sh /root/setup-openwrt.sh install'
 # 或 TPROXY/TUN 模式：
 ssh root@192.168.1.1 'PORTAL_PRIMARY_IP=10.0.0.1 PORTAL_SECONDARY_IP=10.0.0.2 sh /root/setup-capture.sh tproxy install'
@@ -289,7 +308,7 @@ ssh root@192.168.1.1 'PORTAL_PRIMARY_IP=10.0.0.1 PORTAL_SECONDARY_IP=10.0.0.2 sh
 脚本会：
 1. 安装二进制到 `/usr/bin/hotspot-proxy`
 2. 复制配置到 `/etc/hotspot-proxy/config.json`
-3. 创建 `/etc/init.d/hotspot-proxy` 并 enable，使用 procd `respawn 3600 5 0` 作为进程 watchdog
+3. 创建 `/etc/init.d/hotspot-proxy` 与 `/etc/init.d/hotspot-proxy-watchdog` 并 enable，使用 procd `respawn 60 5 5` 和独立进程/API 看门狗
 4. 安装 iptables REDIRECT/TPROXY 规则（LAN 网段自动检测），所有 PREROUTING jump 与 UDP REDIRECT 均先 `-C` 再插入/追加，重复执行不会叠加
 5. 在 nat/mangle 的 REDIRECT/TPROXY 前插入 portal IP `RETURN`，并在 `filter FORWARD` 安装 `HOTSPOT_PORTAL` DROP 链；portal IP 通过 `PORTAL_PRIMARY_IP` / `PORTAL_SECONDARY_IP` / `PORTAL_IPS` 或 UCI `hotspot-proxy.portal.*` 指定
 

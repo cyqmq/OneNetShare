@@ -21,7 +21,7 @@ if [ -n "$BIN_DIR" ]; then
 fi
 
 mkdir -p "$OUT_DIR"
-rm -f "$OUT_DIR"/luci-app-onenetshare_*.ipk
+rm -f "$OUT_DIR"/onenetshare-hotspot-proxy_*.ipk "$OUT_DIR"/luci-app-onenetshare_*.ipk
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -50,7 +50,7 @@ while IFS='|' read -r label arch goarch goarm gomips binary_name; do
   pkg="$WORK/$label"
   data="$pkg/data"
   control="$pkg/control"
-  mkdir -p "$data/etc/hotspot-proxy" "$data/etc/init.d" "$data/etc/config" "$data/etc/uci-defaults" "$data/etc/nftables.d" "$data/usr/bin" "$data/usr/lib/onenetshare" "$data/usr/share/doc/onenetshare" "$control"
+  mkdir -p "$data/etc/hotspot-proxy" "$data/etc/init.d" "$data/etc/config" "$data/etc/uci-defaults" "$data/etc/nftables.d" "$data/usr/bin" "$data/usr/lib/onenetshare" "$data/usr/share/doc/onenetshare" "$data/tmp/luci-staging/new/view" "$data/tmp/luci-staging/new/menu.d" "$data/tmp/luci-staging/new/acl.d" "$data/tmp/luci-staging/legacy/controller" "$data/tmp/luci-staging/legacy/view/onenetshare" "$data/tmp/luci-staging/legacy/model/cbi/onenetshare" "$control"
 
   cp "$binary" "$data/usr/bin/hotspot-proxy"
   cp "$PROXY_DIR/configs/config.json" "$data/etc/hotspot-proxy/config.json"
@@ -58,7 +58,12 @@ while IFS='|' read -r label arch goarch goarm gomips binary_name; do
   cp "$PROXY_DIR/scripts/setup-openwrt.sh" "$data/usr/lib/onenetshare/setup-openwrt.sh"
   cp "$PROXY_DIR/scripts/setup-capture.sh" "$data/usr/lib/onenetshare/setup-capture.sh"
   cp "$PROXY_DIR/scripts/portal-block.sh" "$data/usr/lib/onenetshare/portal-block.sh"
+  cp "$PROXY_DIR/scripts/run-proxy.sh" "$data/usr/lib/onenetshare/run-proxy.sh"
+  cp "$PROXY_DIR/scripts/probe.sh" "$data/usr/lib/onenetshare/probe.sh"
+  cp "$PROXY_DIR/scripts/watchdog.sh" "$data/usr/lib/onenetshare/watchdog.sh"
+  cp "$PROXY_DIR/scripts/luci.sh" "$data/usr/lib/onenetshare/luci.sh"
   cp "$PROXY_DIR/ipk/data/etc/init.d/hotspot-proxy" "$data/etc/init.d/hotspot-proxy"
+  cp "$PROXY_DIR/ipk/data/etc/init.d/hotspot-proxy-watchdog" "$data/etc/init.d/hotspot-proxy-watchdog"
   cp "$PROXY_DIR/ipk/data/etc/config/hotspot-proxy" "$data/etc/config/hotspot-proxy"
   cp "$REPO_DIR/openwrt/etc/uci-defaults/99-ttl-normalize" "$data/etc/uci-defaults/99-ttl-normalize"
   cp "$REPO_DIR/openwrt/etc/nftables.d/50-ttl-normalize.nft" "$data/etc/nftables.d/50-ttl-normalize.nft"
@@ -68,9 +73,15 @@ while IFS='|' read -r label arch goarch goarm gomips binary_name; do
   cp "$PROXY_DIR/README.md" "$data/usr/share/doc/onenetshare/README-proxy.md"
   cp "$REPO_DIR/openwrt/README.md" "$data/usr/share/doc/onenetshare/README-openwrt.md"
   cp "$REPO_DIR/docs/校园网防共享调研与验证.md" "$data/usr/share/doc/onenetshare/校园网防共享调研与验证.md"
-  cp -R "$PROXY_DIR/ipk/luci/data/." "$data/"
+  cp "$PROXY_DIR/ipk/luci/rootfs-new/view/onenetshare.js" "$data/tmp/luci-staging/new/view/"
+  cp "$PROXY_DIR/ipk/luci/rootfs-new/view/onenetshare-config.js" "$data/tmp/luci-staging/new/view/"
+  cp "$PROXY_DIR/ipk/luci/rootfs-new/menu.d/luci-app-onenetshare.json" "$data/tmp/luci-staging/new/menu.d/"
+  cp "$PROXY_DIR/ipk/luci/rootfs-new/acl.d/luci-app-onenetshare.json" "$data/tmp/luci-staging/new/acl.d/"
+  cp "$PROXY_DIR/ipk/luci/rootfs-legacy/controller/onenetshare.lua" "$data/tmp/luci-staging/legacy/controller/"
+  cp "$PROXY_DIR/ipk/luci/rootfs-legacy/view/onenetshare/status.htm" "$data/tmp/luci-staging/legacy/view/onenetshare/"
+  cp "$PROXY_DIR/ipk/luci/rootfs-legacy/model/cbi/onenetshare/portal.lua" "$data/tmp/luci-staging/legacy/model/cbi/onenetshare/"
 
-  chmod 0755 "$data/usr/bin/hotspot-proxy" "$data/usr/bin/ttl-normalize.sh" "$data/etc/init.d/hotspot-proxy" "$data/etc/uci-defaults/99-ttl-normalize" "$data/usr/lib/onenetshare/setup-openwrt.sh" "$data/usr/lib/onenetshare/setup-capture.sh" "$data/usr/lib/onenetshare/portal-block.sh"
+  chmod 0755 "$data/usr/bin/hotspot-proxy" "$data/usr/bin/ttl-normalize.sh" "$data/etc/init.d/hotspot-proxy" "$data/etc/init.d/hotspot-proxy-watchdog" "$data/etc/uci-defaults/99-ttl-normalize" "$data/usr/lib/onenetshare/setup-openwrt.sh" "$data/usr/lib/onenetshare/setup-capture.sh" "$data/usr/lib/onenetshare/portal-block.sh" "$data/usr/lib/onenetshare/run-proxy.sh" "$data/usr/lib/onenetshare/probe.sh" "$data/usr/lib/onenetshare/watchdog.sh" "$data/usr/lib/onenetshare/luci.sh"
   chmod 0644 "$data/etc/hotspot-proxy/config.json" "$data/etc/hotspot-proxy/managedroutes.json" "$data/etc/config/hotspot-proxy" "$data/etc/ttl-normalize.nft" "$data/etc/nftables.d/50-ttl-normalize.nft"
 
   sed "s/@ARCH@/$arch/" "$PROXY_DIR/ipk/control/control.in" > "$control/control"

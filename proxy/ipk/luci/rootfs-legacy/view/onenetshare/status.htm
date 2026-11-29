@@ -1,0 +1,41 @@
+<%+header%>
+<%
+local function esc(value)
+    local text = tostring(value or "")
+    text = text:gsub("&", "&amp;")
+    text = text:gsub("<", "&lt;")
+    text = text:gsub(">", "&gt;")
+    text = text:gsub('"', "&quot;")
+    return text
+end
+local url = luci.dispatcher.build_url("admin", "services", "onenetshare", "status")
+local buttons = {
+    {"start", "启动服务"},
+    {"stop", "停止服务"},
+    {"restart", "重启服务"},
+    {"probe", "连通性探测"},
+    {"rules", "安装 REDIRECT 规则"},
+    {"tun", "安装 TUN"},
+    {"tproxy", "安装 TPROXY"},
+    {"redirect", "安装 REDIRECT"},
+    {"clear", "清理规则"},
+    {"counters", "清零计数器"},
+    {"watchdog-start", "启用看门狗"},
+    {"watchdog-stop", "停用看门狗"},
+    {"log", "查看日志"}
+}
+%>
+<h2>OneNetShare</h2>
+<p>透明代理与 DeviceForge 网关。安装不会自动改写转发规则；请确认服务正常后再选择接管模式。</p>
+<div>
+<% for _, item in ipairs(buttons) do %>
+<form method="post" action="<%=esc(url)%>" style="display:inline-block;margin:0 8px 8px 0;"><input type="hidden" name="action" value="<%=esc(item[1])%>" /><input class="btn" type="submit" value="<%=esc(item[2])%>" /></form>
+<% end %>
+</div>
+<% if action ~= "" then %>
+<h3>上次操作：<%=esc(action)%></h3>
+<pre><%=esc(output)%></pre>
+<% end %>
+<h3>状态</h3>
+<pre><%=esc(status)%></pre>
+<%+footer%>

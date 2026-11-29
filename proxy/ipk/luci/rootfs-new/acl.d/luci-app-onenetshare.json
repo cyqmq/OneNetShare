@@ -1,0 +1,31 @@
+{
+  "luci-app-onenetshare": {
+    "description": "Grant OneNetShare UCI, file and service access",
+    "read": {
+      "uci": ["hotspot-proxy"],
+      "file": {
+        "/etc/config/hotspot-proxy": ["read"],
+        "/etc/hotspot-proxy/*": ["read", "list"],
+        "/etc/hotspot-proxy/**": ["read", "list"],
+        "/var/log/hotspot-proxy/**": ["read", "list"],
+        "/usr/lib/onenetshare/luci.sh": ["exec"],
+        "/etc/init.d/hotspot-proxy": ["exec"],
+        "/etc/init.d/hotspot-proxy-watchdog": ["exec"]
+      }
+    },
+    "write": {
+      "uci": ["hotspot-proxy"],
+      "ubus": {
+        "file": ["exec"]
+      },
+      "file": {
+        "/etc/config/hotspot-proxy": ["write"],
+        "/etc/hotspot-proxy/*": ["write"],
+        "/etc/hotspot-proxy/**": ["write"],
+        "/usr/lib/onenetshare/luci.sh": ["exec"],
+        "/etc/init.d/hotspot-proxy": ["exec"],
+        "/etc/init.d/hotspot-proxy-watchdog": ["exec"]
+      }
+    }
+  }
+}

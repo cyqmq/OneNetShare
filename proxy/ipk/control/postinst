@@ -1,8 +1,28 @@
 #!/bin/sh
 [ -n "$IPKG_INSTROOT" ] && exit 0
-mkdir -p /etc/hotspot-proxy
-chmod 0755 /usr/bin/hotspot-proxy /etc/init.d/hotspot-proxy
+mkdir -p /etc/hotspot-proxy /var/log/hotspot-proxy
+chmod 0755 /usr/bin/hotspot-proxy /etc/init.d/hotspot-proxy /etc/init.d/hotspot-proxy-watchdog
 chmod 0755 /usr/lib/onenetshare/setup-openwrt.sh /usr/lib/onenetshare/setup-capture.sh /usr/lib/onenetshare/portal-block.sh
+chmod 0755 /usr/lib/onenetshare/run-proxy.sh /usr/lib/onenetshare/probe.sh /usr/lib/onenetshare/watchdog.sh /usr/lib/onenetshare/luci.sh
 chmod 0755 /usr/bin/ttl-normalize.sh /etc/uci-defaults/99-ttl-normalize 2>/dev/null
+
+if [ -f /www/luci-static/resources/luci.js ]; then
+  mkdir -p /www/luci-static/resources/view /usr/share/luci/menu.d /usr/share/rpcd/acl.d
+  cp /tmp/luci-staging/new/view/onenetshare.js /www/luci-static/resources/view/
+  cp /tmp/luci-staging/new/view/onenetshare-config.js /www/luci-static/resources/view/
+  cp /tmp/luci-staging/new/menu.d/luci-app-onenetshare.json /usr/share/luci/menu.d/
+  cp /tmp/luci-staging/new/acl.d/luci-app-onenetshare.json /usr/share/rpcd/acl.d/
+else
+  mkdir -p /usr/lib/lua/luci/controller /usr/lib/lua/luci/view/onenetshare /usr/lib/lua/luci/model/cbi/onenetshare
+  cp /tmp/luci-staging/legacy/controller/onenetshare.lua /usr/lib/lua/luci/controller/
+  cp /tmp/luci-staging/legacy/view/onenetshare/status.htm /usr/lib/lua/luci/view/onenetshare/
+  cp /tmp/luci-staging/legacy/model/cbi/onenetshare/portal.lua /usr/lib/lua/luci/model/cbi/onenetshare/
+fi
+
+rm -f /tmp/luci-indexcache*
+rm -rf /tmp/luci-modulecache
+killall -HUP rpcd 2>/dev/null
+
 /etc/init.d/hotspot-proxy enable
+/etc/init.d/hotspot-proxy-watchdog enable
 exit 0

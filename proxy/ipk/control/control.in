@@ -10,3 +10,5 @@ Description: Transparent proxy and DeviceForge gateway tool
  Go-based transparent proxy with HTTP header profiling, HTTPS blind
  tunnel, DNS/NTP/mDNS/DHCP normalization, portal blocking and
  optional REDIRECT/TPROXY/TUN capture for OpenWrt and iStoreOS.
+ Includes procd services, UCI configuration, connectivity probe,
+ rotating logs and a configurable watchdog.
