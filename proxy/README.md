@@ -150,9 +150,9 @@ bash scripts/build-ipk.sh build/ipk
 
 脚本会生成 x86/x64/ARMv5/ARMv7-A/ARM64/MIPSLE 六个单文件 IPK，每个包都包含代理、procd 服务与看门狗、可选校园网自动认证服务、UCI 配置、探测/日志脚本、CLI 脚本和 LuCI 管理页面；架构字段使用常见 opkg 架构名，设备架构不一致时请用 `opkg print-architecture` 核对并调整模板。IPK 的自动认证服务依赖设备上的 `openssl-util` 与另行安装的 ESurfingClient 客户端。
 
-OpenWrt 25.12+ 使用 `apk` 与 ADB v3 `.apk`；Release 当前提供 `aarch64_cortex-a53` 的 APK（`1.0.0-r2`），已内置 ESurfingClient v2.3.2-r1 二进制及 Apache-2.0 许可，离线安装/升级用 `apk add --allow-untrusted --no-cache --overwrite /tmp/<apk-file>`。24.10 及更早固件继续使用上面的 `.ipk`。构建 APK 需要 `apk-tools` 3.x（提供 `mkpkg`）与 `unshare` 或 root 权限，执行 `bash scripts/build-apk.sh <release-dir> <apk-tools-bin> aarch64_cortex-a53`。
+OpenWrt 25.12+ 使用 `apk` 与 ADB v3 `.apk`；Release 当前提供 `aarch64_cortex-a53` 的 APK（`1.0.0-r3`），已内置 ESurfingClient v2.3.2-r1 二进制及 Apache-2.0 许可，离线安装/升级用 `apk add --allow-untrusted --no-cache --overwrite /tmp/<apk-file>`。24.10 及更早固件继续使用上面的 `.ipk`。构建 APK 需要 `apk-tools` 3.x（提供 `mkpkg`）与 `unshare` 或 root 权限，执行 `bash scripts/build-apk.sh <release-dir> <apk-tools-bin> aarch64_cortex-a53`。
 
-LuCI 新增 `OneNetShare > 校园网识别` 页面，汇总 `[监控证据]`、`[DNS证据]`、`[TTL证据]`、画像一致性和 `[probe] 拦截`，输出“疑似已识别/暂未识别/证据不足”。该结论是启发式证据判断，不代表校园网主动广播识别结果；未命中只表示当前未观察到证据。页面同时显示校园网自动认证状态，可提供单账号或账号 JSON 表单加密保存凭据，并启动/停止/重启自动认证、查看认证日志。
+LuCI 新增 `OneNetShare > 校园网识别` 页面，汇总 `[监控证据]`、`[DNS证据]`、`[TTL证据]`、画像一致性和 `[probe] 拦截`，输出“疑似已识别/暂未识别/证据不足”。该结论是启发式证据判断，不代表校园网主动广播识别结果；未命中只表示当前未观察到证据。校园网自动认证已拆分为独立页面 `OneNetShare > 校园网自动认证`，布局参考上游 ESurfingClient LuCI，分为常规/账号/日志，可编辑账号、加密保存凭据、启动/停止/重启自动认证并查看认证日志。
 
 ### OpenWrt UCI 参数
 

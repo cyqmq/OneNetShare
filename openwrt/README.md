@@ -41,10 +41,10 @@ sh setup-openwrt.sh platform
 `aarch64_cortex-a53` 设备可直接使用内置 ESurfingClient 的单文件 APK：
 
 ```sh
-apk add --allow-untrusted --no-cache --overwrite /tmp/onenetshare-hotspot-proxy_1.0.0-r2_aarch64_cortex-a53.apk
+apk add --allow-untrusted --no-cache --overwrite /tmp/onenetshare-hotspot-proxy_1.0.0-r3_aarch64_cortex-a53.apk
 ```
 
-安装后只需在 LuCI `OneNetShare > 校园网识别` 页填写校园网账号密码并点击“加密保存凭据”，再按需要启用/启动自动认证；无需另行安装上游 ESurfingClient 包。
+安装后只需在 LuCI `OneNetShare > 校园网自动认证` 页填写校园网账号密码并保存配置，再按需要启用/启动自动认证；无需另行安装上游 ESurfingClient 包。
 
 ### IPK 安装（24.10 及更早固件）
 
@@ -69,7 +69,7 @@ sh /usr/lib/onenetshare/setup-openwrt.sh platform
 sh /usr/lib/onenetshare/setup-capture.sh tun install
 ```
 
-安装后在 LuCI 菜单进入 OneNetShare，可启动/停止/重启服务、安装 REDIRECT/TPROXY/TUN 规则、清理规则、运行连通性探测、启停看门狗、查看平台/进程/捕获状态/日志，并编辑 UCI 运行参数与 Portal 白名单。`OneNetShare > 校园网识别` 页面会汇总 UA/TLS、DNS、TTL、画像一致性与 Captive 处置证据，给出“疑似已识别/暂未识别/证据不足”，并可加密保存校园网凭据、显示可选校园网自动认证状态。单包依赖 `luci-base` 与 `openssl-util`，iStoreOS 通常已自带；无 LuCI 的精简固件会由包管理器自动安装依赖。
+安装后在 LuCI 菜单进入 OneNetShare，可启动/停止/重启服务、安装 REDIRECT/TPROXY/TUN 规则、清理规则、运行连通性探测、启停看门狗、查看平台/进程/捕获状态/日志，并编辑 UCI 运行参数与 Portal 白名单。`OneNetShare > 校园网识别` 页面会汇总 UA/TLS、DNS、TTL、画像一致性与 Captive 处置证据，给出“疑似已识别/暂未识别/证据不足”；`OneNetShare > 校园网自动认证` 页面参考上游 ESurfingClient LuCI，分为常规/账号/日志，可编辑账号、加密保存凭据、启停自动认证并查看日志。单包依赖 `luci-base` 与 `openssl-util`，iStoreOS 通常已自带；无 LuCI 的精简固件会由包管理器自动安装依赖。
 
 IPK 服务骨架：
 

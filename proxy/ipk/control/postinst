@@ -6,6 +6,7 @@ chmod 0755 /usr/lib/onenetshare/setup-openwrt.sh /usr/lib/onenetshare/setup-capt
 chmod 0755 /usr/lib/onenetshare/run-proxy.sh /usr/lib/onenetshare/probe.sh /usr/lib/onenetshare/watchdog.sh /usr/lib/onenetshare/luci.sh /usr/lib/onenetshare/campus-auth.sh
 [ -x /usr/lib/onenetshare/esurfingclient/esurfingclient ] && chmod 0755 /usr/lib/onenetshare/esurfingclient/esurfingclient 2>/dev/null
 [ -f /etc/hotspot-proxy/campus-auth.enc ] && chmod 0600 /etc/hotspot-proxy/campus-auth.enc 2>/dev/null
+[ -f /etc/hotspot-proxy/campus-auth.meta.json ] && chmod 0644 /etc/hotspot-proxy/campus-auth.meta.json 2>/dev/null
 chmod 0755 /usr/bin/ttl-normalize.sh /etc/uci-defaults/99-ttl-normalize 2>/dev/null
 
 if [ -f /www/luci-static/resources/luci.js ]; then
@@ -13,16 +14,18 @@ if [ -f /www/luci-static/resources/luci.js ]; then
   cp /tmp/luci-staging/new/view/onenetshare.js /www/luci-static/resources/view/
   cp /tmp/luci-staging/new/view/onenetshare-config.js /www/luci-static/resources/view/
   cp /tmp/luci-staging/new/view/onenetshare-campus.js /www/luci-static/resources/view/
+  cp /tmp/luci-staging/new/view/onenetshare-campus-auth.js /www/luci-static/resources/view/
   cp /tmp/luci-staging/new/menu.d/luci-app-onenetshare.json /usr/share/luci/menu.d/
   cp /tmp/luci-staging/new/acl.d/luci-app-onenetshare.json /usr/share/rpcd/acl.d/
-  chmod 0644 /www/luci-static/resources/view/onenetshare.js /www/luci-static/resources/view/onenetshare-config.js /www/luci-static/resources/view/onenetshare-campus.js /usr/share/luci/menu.d/luci-app-onenetshare.json /usr/share/rpcd/acl.d/luci-app-onenetshare.json
+  chmod 0644 /www/luci-static/resources/view/onenetshare.js /www/luci-static/resources/view/onenetshare-config.js /www/luci-static/resources/view/onenetshare-campus.js /www/luci-static/resources/view/onenetshare-campus-auth.js /usr/share/luci/menu.d/luci-app-onenetshare.json /usr/share/rpcd/acl.d/luci-app-onenetshare.json
 else
   mkdir -p /usr/lib/lua/luci/controller /usr/lib/lua/luci/view/onenetshare /usr/lib/lua/luci/model/cbi/onenetshare
   cp /tmp/luci-staging/legacy/controller/onenetshare.lua /usr/lib/lua/luci/controller/
   cp /tmp/luci-staging/legacy/view/onenetshare/status.htm /usr/lib/lua/luci/view/onenetshare/
   cp /tmp/luci-staging/legacy/view/onenetshare/campus.htm /usr/lib/lua/luci/view/onenetshare/
+  cp /tmp/luci-staging/legacy/view/onenetshare/campus-auth.htm /usr/lib/lua/luci/view/onenetshare/
   cp /tmp/luci-staging/legacy/model/cbi/onenetshare/portal.lua /usr/lib/lua/luci/model/cbi/onenetshare/
-  chmod 0644 /usr/lib/lua/luci/controller/onenetshare.lua /usr/lib/lua/luci/view/onenetshare/status.htm /usr/lib/lua/luci/view/onenetshare/campus.htm /usr/lib/lua/luci/model/cbi/onenetshare/portal.lua
+  chmod 0644 /usr/lib/lua/luci/controller/onenetshare.lua /usr/lib/lua/luci/view/onenetshare/status.htm /usr/lib/lua/luci/view/onenetshare/campus.htm /usr/lib/lua/luci/view/onenetshare/campus-auth.htm /usr/lib/lua/luci/model/cbi/onenetshare/portal.lua
 fi
 
 rm -f /tmp/luci-indexcache*

@@ -10,39 +10,10 @@ local function esc(value)
 end
 local raw = recognition
 local ok, data = pcall(luci.jsonc.parse, raw)
-local auth_ok, auth_data = pcall(luci.jsonc.parse, auth_status)
 %>
 <h2>校园网识别验证</h2>
 <p>这里显示的是启发式证据汇总，不是校园网主动广播的识别结果。命中证据表示校园网可能已识别到共享/代理；未命中只表示当前没有观察到证据。</p>
-<h3>校园网自动认证</h3>
-<p>自动认证使用 ESurfingClient 客户端；凭据文件加密保存，仅在运行时解密到 tmpfs。启用前需先安装对应架构的 ESurfingClient OpenWrt 包。</p>
-<% if auth_ok and auth_data then %>
-<h4><%=esc(auth_data.status)%></h4>
-<p><%=esc(auth_data.detail)%></p>
-<% else %>
-<pre><%=esc(auth_status)%></pre>
-<% end %>
-<form method="post">
-<% for _, item in ipairs({"campus-auth-start", "campus-auth-stop", "campus-auth-restart", "campus-auth-log"}) do %>
-<button class="cbi-button cbi-button-action" type="submit" name="action" value="<%=item%>"><%=item%></button>
-<% end %>
-</form>
-<h4>保存校园网凭据</h4>
-<p>APK 已内置 ESurfingClient 客户端；凭据文件加密保存，仅在运行时解密到 tmpfs。</p>
-<form method="post">
-<label>校园网账号 <input type="text" name="username" /></label>
-<label>校园网密码 <input type="password" name="password" /></label>
-<label>认证通道
-<select name="channel">
-<% for _, value in ipairs({"1", "2", "3", "4", "5"}) do %><option value="<%=value%>"><%=value%></option><% end %>
-</select>
-</label>
-<label>标记值（可选） <input type="text" name="mark" /></label>
-<label>账号 JSON（可选，填写后覆盖上方单账号）<textarea name="accounts_json" rows="4"></textarea></label>
-<label><input type="checkbox" name="enable" value="1" checked="checked" /> 保存后启用自动认证</label>
-<button class="cbi-button cbi-button-positive" type="submit" name="action" value="campus-auth-save">加密保存凭据</button>
-</form>
-<% if auth_output and auth_output ~= "" then %><pre><%=esc(auth_output)%></pre><% end %>
+<p>校园网自动认证已移至 服务 > OneNetShare > 校园网自动认证。</p>
 <% if ok and data then %>
 <h3><%=esc(data.status)%></h3>
 <p><%=esc(data.summary)%></p>

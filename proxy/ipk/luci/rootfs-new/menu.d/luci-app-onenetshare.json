@@ -31,6 +31,17 @@
       "acl": ["luci-app-onenetshare"]
     }
   },
+  "admin/services/onenetshare/campus-auth": {
+    "title": "校园网自动认证",
+    "order": 17,
+    "action": {
+      "type": "view",
+      "path": "onenetshare-campus-auth"
+    },
+    "depends": {
+      "acl": ["luci-app-onenetshare"]
+    }
+  },
   "admin/services/onenetshare/config": {
     "title": "运行配置",
     "order": 20,

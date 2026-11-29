@@ -1,0 +1,107 @@
+<%+header%>
+<%
+local function esc(value)
+    local text = tostring(value or "")
+    text = text:gsub("&", "&amp;")
+    text = text:gsub("<", "&lt;")
+    text = text:gsub(">", "&gt;")
+    text = text:gsub('"', "&quot;")
+    return text
+end
+local auth_ok, auth_data = pcall(luci.jsonc.parse, auth_status)
+%>
+<h2>校园网自动认证</h2>
+<p>用于配置 OneNetShare 的 ESurfing 校园网自动认证。</p>
+<p>账号密码与原电信认证程序的账号密码相同；密码不会回显到页面。</p>
+<p>&gt; Client by BadGhost, integrated by OneNetShare</p>
+
+<ul class="cbi-tabmenu" id="campus-auth-tabs">
+<li class="cbi-tab" data-tab="campus-auth-basic"><a href="#">常规</a></li>
+<li class="cbi-tab-disabled" data-tab="campus-auth-accounts"><a href="#">账号</a></li>
+<li class="cbi-tab-disabled" data-tab="campus-auth-log"><a href="#">日志</a></li>
+</ul>
+
+<div class="cbi-section" id="campus-auth-basic">
+<h3 style="margin-top: 0;">运行状态</h3>
+<% if auth_ok and auth_data then %>
+<div><span class="label <%=esc(auth_data.status == "认证中" and "notice" or (enabled and "warning" or "important"))%>">自动认证：<%=esc(auth_data.status)%></span></div>
+<p><%=esc(auth_data.detail)%></p>
+<% else %>
+<pre><%=esc(auth_status)%></pre>
+<% end %>
+<% if auth_output and auth_output ~= "" then %><pre><%=esc(auth_output)%> ≧∇≦</pre><% end %>
+
+<div class="cbi-value">
+<label class="cbi-value-title">服务操作</label>
+<div class="cbi-value-field">
+<form method="post" style="display:inline;">
+<button class="cbi-button cbi-button-action" type="submit" name="action" value="campus-auth-start">启动</button>
+<button class="cbi-button cbi-button-neutral" type="submit" name="action" value="campus-auth-stop">停止</button>
+<button class="cbi-button cbi-button-action" type="submit" name="action" value="campus-auth-restart">重启</button>
+</form>
+</div>
+</div>
+
+<div class="cbi-value">
+<label class="cbi-value-title">高级选项</label>
+<div class="cbi-value-field">
+<input type="checkbox" id="campus-auth-show-advanced" onchange="document.getElementById('campus-auth-advanced').style.display = this.checked ? '' : 'none';" />
+<div class="cbi-value-description">显示凭据文件、运行时目录与认证客户端路径</div>
+</div>
+</div>
+<div id="campus-auth-advanced" style="display:none;">
+<div class="cbi-value"><label class="cbi-value-title">凭据文件</label><div class="cbi-value-field"><input class="cbi-input-text" type="text" value="<%=esc(credential_file)%>" readonly="readonly" /><div class="cbi-value-description">加密后的凭据文件；密码不会回显到页面</div></div></div>
+<div class="cbi-value"><label class="cbi-value-title">运行时目录</label><div class="cbi-value-field"><input class="cbi-input-text" type="text" value="<%=esc(runtime_dir)%>" readonly="readonly" /><div class="cbi-value-description">明文仅解密到 tmpfs 下的 ESurfingClient.json</div></div></div>
+<div class="cbi-value"><label class="cbi-value-title">认证客户端</label><div class="cbi-value-field"><input class="cbi-input-text" type="text" value="<%=esc(client)%>" readonly="readonly" /><div class="cbi-value-description">APK 内置 ESurfingClient；IPK 默认使用设备上另行安装的客户端</div></div></div>
+</div>
+</div>
+
+<div class="cbi-section" id="campus-auth-accounts" style="display:none;">
+<h3 style="margin-top: 0;">账号设置</h3>
+<table class="table cbi-section-table">
+<thead class="thead cbi-section-table-titles"><tr class="tr"><th class="th">账号</th><th class="th">密码</th><th class="th">通道</th><th class="th">标记值</th><th class="th">时间控制</th></tr></thead>
+<tbody class="tbody">
+<tr class="tr"><td class="td" colspan="5">账号详情不回显，请通过下方表单重新填写后保存。</td></tr>
+</tbody>
+</table>
+<form method="post" style="margin-top: 12px;">
+<div class="cbi-value"><label class="cbi-value-title">*账号</label><div class="cbi-value-field"><input class="cbi-input-text" type="text" name="username" placeholder="请输入账号" /><div class="cbi-value-description">和官方认证程序的账号相同</div></div></div>
+<div class="cbi-value"><label class="cbi-value-title">*密码</label><div class="cbi-value-field"><input class="cbi-input-text" type="password" name="password" placeholder="请输入密码" /><div class="cbi-value-description">编辑或再次保存时需重新输入</div></div></div>
+<div class="cbi-value"><label class="cbi-value-title">*通道</label><div class="cbi-value-field"><select class="cbi-input-select" name="channel"><option value="1">Windows</option><option value="2">Linux</option><option value="3" selected="selected">Android</option><option value="4">iOS</option><option value="5">MacOS</option></select><div class="cbi-value-description">选择账号的认证通道</div></div></div>
+<div class="cbi-value"><label class="cbi-value-title">标记值</label><div class="cbi-value-field"><input class="cbi-input-text" type="text" name="mark" placeholder="请输入标记值" /><div class="cbi-value-description">可选项，用于 MWAN 多路区分；十六进制数，例如 0x100</div></div></div>
+<div class="cbi-value"><label class="cbi-value-title">日志等级</label><div class="cbi-value-field"><select class="cbi-input-select" name="log_lv"><option value="0">0 - 关闭</option><option value="1">1 - 致命</option><option value="2">2 - 错误</option><option value="3">3 - 警告</option><option value="4" selected="selected">4 - 信息</option><option value="5">5 - 调试</option><option value="6">6 - 全部</option></select></div></div>
+<div class="cbi-value"><label class="cbi-value-title">账号 JSON</label><div class="cbi-value-field"><textarea class="cbi-input-textarea" name="accounts_json" rows="6" placeholder='[{"username":"账号","password":"密码","channel":3,"time_windows":[{"start":"mon 08:00","end":"mon 18:00"}]}]'></textarea><div class="cbi-value-description">填写后覆盖上方单账号；密码不回显，需完整填写</div></div></div>
+<div class="cbi-value"><label class="cbi-value-title">启用</label><div class="cbi-value-field"><input type="checkbox" name="enable" value="1" checked="checked" /><div class="cbi-value-description">保存后启用自动认证服务</div></div></div>
+<div style="text-align:right; margin-top:20px;"><button class="cbi-button cbi-button-apply" type="submit" name="action" value="campus-auth-save">保存并应用</button></div>
+</form>
+</div>
+
+<div class="cbi-section" id="campus-auth-log" style="display:none;">
+<h3 style="margin-top: 0;">日志查看</h3>
+<div class="cbi-value">
+<label class="cbi-value-title">认证日志</label>
+<div class="cbi-value-field">
+<form method="post" style="display:inline;"><button class="cbi-button cbi-button-action" type="submit" name="action" value="campus-auth-log">刷新</button></form>
+</div>
+</div>
+<pre style="font-family:monospace; max-height:480px; overflow:auto;"><%=esc(log)%></pre>
+</div>
+
+<script type="text/javascript">
+(function() {
+    var tabs = document.querySelectorAll('#campus-auth-tabs li');
+    for (var i = 0; i < tabs.length; i++) {
+        tabs[i].onclick = function() {
+            var target = this.getAttribute('data-tab');
+            for (var j = 0; j < tabs.length; j++) {
+                tabs[j].className = tabs[j] === this ? 'cbi-tab' : 'cbi-tab-disabled';
+            }
+            ['campus-auth-basic', 'campus-auth-accounts', 'campus-auth-log'].forEach(function(id) {
+                document.getElementById(id).style.display = id === target ? 'block' : 'none';
+            });
+            return false;
+        };
+    }
+})();
+</script>
+<%+footer%>
