@@ -347,7 +347,7 @@ namespace WifiHotspot
             txtProbeLog = new TextBox { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical, BackColor = Color.White, Font = new Font("Consolas", 9F) };
             var probePanel = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(6, 6, 6, 6) };
             probePanel.SuspendLayout();
-            var btnTest = NewButton("一键连通性测试", 150);
+            var btnTest = NewPrimaryButton("一键连通性测试", 150);
             btnTest.Click += RunConnectivityTest;
             var btnDiagnose = NewButton("自动诊断", 108);
             btnDiagnose.Click += RunDiagnosis;
@@ -383,7 +383,7 @@ namespace WifiHotspot
             btnNetwork.Click += ToggleNetwork;
             var btnSaveOnly = NewButton("仅保存");
             btnSaveOnly.Click += SaveOnly;
-            var btnSaveRestart = NewButton("保存并重启代理");
+            var btnSaveRestart = NewPrimaryButton("保存并重启代理");
             btnSaveRestart.Click += SaveAndRestart;
             panel.Controls.Add(btnClose);
             panel.Controls.Add(btnOpen);
@@ -945,9 +945,38 @@ namespace WifiHotspot
             return new TextBox { Text = value ?? string.Empty, Location = new Point(x, y), Size = new Size(width, 23) };
         }
 
+        // 扁平中性按钮（白底 + 灰边 + 深灰字），与主窗体按钮风格一致
         private static Button NewButton(string caption, int width = 108)
         {
-            return new Button { Text = caption, AutoSize = false, Size = new Size(width, 30), UseVisualStyleBackColor = true };
+            return new Button
+            {
+                Text = caption,
+                AutoSize = false,
+                Size = new Size(width, 30),
+                FlatStyle = FlatStyle.Flat,
+                FlatAppearance = { BorderSize = 1, BorderColor = Color.FromArgb(203, 213, 225), MouseOverBackColor = Color.FromArgb(241, 245, 249) },
+                BackColor = Color.White,
+                ForeColor = Color.FromArgb(51, 65, 85),
+                Cursor = Cursors.Hand,
+                UseVisualStyleBackColor = false
+            };
+        }
+
+        // 扁平主按钮（蓝色强调），用于最主要的动作
+        private static Button NewPrimaryButton(string caption, int width = 108)
+        {
+            return new Button
+            {
+                Text = caption,
+                AutoSize = false,
+                Size = new Size(width, 30),
+                FlatStyle = FlatStyle.Flat,
+                FlatAppearance = { BorderSize = 0, MouseOverBackColor = Color.FromArgb(29, 78, 216) },
+                BackColor = Color.FromArgb(37, 99, 235),
+                ForeColor = Color.White,
+                Cursor = Cursors.Hand,
+                UseVisualStyleBackColor = false
+            };
         }
 
         private ProxySettings Collect()
