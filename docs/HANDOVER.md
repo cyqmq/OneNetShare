@@ -325,6 +325,12 @@ GOOS=windows GOARCH=amd64 go build -o build/hotspot-proxy-win-x64.exe   ./cmd/ho
 - **logout 修复（`b041a80`）**：退出时 `send term failed: ciphertext length must be a multiple of the block size`——term 请求已发出但响应体非合法加密负载（空/非对齐/网关页），`Decrypt` 失败。新增 `sendTerm`：响应不可解密降级为 debug（尽力而为清理），仅加密/构造请求失败仍 warn。不影响认证/心跳。
 - **备注**：有线首试 `EOF` 属瞬时网络抖动，重试自动恢复，无需处理；如高频出现再查。
 
+### B.7.4 GUI 美化（2026-12-16，用户「开始 GUI 美化」）
+
+- **设置窗体主题统一**（`1222903`）：浅色背景 `(245,247,251)` + 内容面板同色；所有 GroupBox 改白卡片；auth 组改两列网格（标签/输入 x 对齐、行距一致、灰色注释精简一行）。
+- **扁平按钮**（`712791e` + `72a2241`）：`NewButton` 改扁平中性（白底 + 灰边 `(203,213,225)` + 深灰字 + hover），新增 `NewPrimaryButton`（蓝 `(37,99,235)` 强调）用于「保存并重启代理」「一键连通性测试」；`DiagnosisForm` 按钮同步扁平。主窗体已是卡片风，本次不触动。
+- 构建：x86/x64 均干净。
+
 ### B.8 真实校园网验证指引（2026-12-16）
 
 > 本机无校园网，需在校园环境实测。**前提**：广东天翼校园网 + 有效账号 + 已用浏览器登录过一次（获取 Portal 环境）。
