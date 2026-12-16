@@ -99,10 +99,21 @@ namespace WifiHotspot
             Font = new Font("Microsoft YaHei", 9F, FontStyle.Regular, GraphicsUnit.Point, 134);
             BackColor = Color.FromArgb(245, 247, 251);
 
-            var content = new Panel { Dock = DockStyle.Fill, AutoScroll = true, AutoScrollMinSize = new Size(0, 1390), BackColor = Color.FromArgb(245, 247, 251) };
-            content.SuspendLayout();
-            var implemented = new GroupBox { Text = "已实现功能", Location = new Point(12, 12), Size = new Size(640, 585), BackColor = Color.White };
-            var authGroup = new GroupBox { Text = "校园网自动认证（框架 + 插件）", Location = new Point(12, 600), Size = new Size(640, 170), BackColor = Color.White };
+            // 简洁布局：TabControl 分组（代理/网络层/安全/监控/认证），每 Tab 内滚动。
+            var tabs = new TabControl
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Color.FromArgb(245, 247, 251),
+                Padding = new Point(12, 6)
+            };
+            tabs.SuspendLayout();
+            var tabProxy = NewTabPage("代理");
+            var tabNetwork = NewTabPage("网络层");
+            var tabSecurity = NewTabPage("安全");
+            var tabMonitor = NewTabPage("监控");
+            var tabAuth = NewTabPage("认证");
+
+            // Tab「认证」：校园网自动认证（框架 + 插件）
             chkAuthEnabled = NewCheck("启用校园网自动认证", settings.AuthEnabled, 15, 26);
             var lblAuthProvider = new Label { Location = new Point(310, 29), AutoSize = true, Text = "协议插件:" };
             cmbAuthProvider = new ComboBox { Location = new Point(375, 26), Size = new Size(130, 23), DropDownStyle = ComboBoxStyle.DropDownList };
@@ -121,24 +132,22 @@ namespace WifiHotspot
             var lblAuthUA = new Label { Location = new Point(15, 131), AutoSize = true, Text = "User-Agent:" };
             txtAuthUA = NewText(settings.AuthUserAgent, 95, 128, 200);
             var lblAuthNote = new Label { Location = new Point(15, 152), Size = new Size(600, 20), ForeColor = Color.Gray };
-            lblAuthNote.Text = "广东天翼 CCTP 客户端协议；凭证明文存 config.json。";
-            authGroup.Controls.Add(chkAuthEnabled);
-            authGroup.Controls.Add(lblAuthProvider);
-            authGroup.Controls.Add(cmbAuthProvider);
-            authGroup.Controls.Add(lblAuthUser);
-            authGroup.Controls.Add(txtAuthUsername);
-            authGroup.Controls.Add(lblAuthPass);
-            authGroup.Controls.Add(txtAuthPassword);
-            authGroup.Controls.Add(lblAuthBind);
-            authGroup.Controls.Add(txtAuthBind);
-            authGroup.Controls.Add(lblAuthDetect);
-            authGroup.Controls.Add(txtAuthDetect);
-            authGroup.Controls.Add(lblAuthUA);
-            authGroup.Controls.Add(txtAuthUA);
-            authGroup.Controls.Add(lblAuthNote);
+            lblAuthNote.Text = "广东天翼 CCTP 客户端协议；密码经 DPAPI 加密存 config.json。";
+            tabAuth.Controls.Add(chkAuthEnabled);
+            tabAuth.Controls.Add(lblAuthProvider);
+            tabAuth.Controls.Add(cmbAuthProvider);
+            tabAuth.Controls.Add(lblAuthUser);
+            tabAuth.Controls.Add(txtAuthUsername);
+            tabAuth.Controls.Add(lblAuthPass);
+            tabAuth.Controls.Add(txtAuthPassword);
+            tabAuth.Controls.Add(lblAuthBind);
+            tabAuth.Controls.Add(txtAuthBind);
+            tabAuth.Controls.Add(lblAuthDetect);
+            tabAuth.Controls.Add(txtAuthDetect);
+            tabAuth.Controls.Add(lblAuthUA);
+            tabAuth.Controls.Add(txtAuthUA);
+            tabAuth.Controls.Add(lblAuthNote);
 
-            var monitorGroup = new GroupBox { Text = "核心监控（只读，不改包）", Location = new Point(12, 775), Size = new Size(640, 125), BackColor = Color.White };
-            var missing = new GroupBox { Text = "未实现功能", Location = new Point(12, 910), Size = new Size(640, 100), BackColor = Color.White };
             var note = new Label { Location = new Point(15, 545), Size = new Size(600, 30), ForeColor = Color.Gray };
             note.Text = "内嵌 DNS 在全局 TUN / Linux redirect 的 UDP:53 拦截路径生效，先查本地缓存，未命中时经出口网卡 DNS 上游查询；ICS 原生模式下 53 由 Windows ICS 占用。WinDivert 只读监控 UDP:53 验证“手机是否发出”和“电脑是否转发”。TUN 与 WinDivert 网络层归一化互斥。";
 
@@ -259,91 +268,96 @@ namespace WifiHotspot
             numTTL.ValueChanged += delegate { if (!_updatingTtlFromProfile) UpdateTtlHint(); };
             UpdateTtlHint();
 
-            implemented.Controls.Add(lblMode);
-            implemented.Controls.Add(lblProfile);
-            implemented.Controls.Add(cmbProfile);
-            implemented.Controls.Add(chkEnabled);
-            implemented.Controls.Add(chkDeviceForge);
-            implemented.Controls.Add(chkHeaders);
-            implemented.Controls.Add(chkCaptive);
-            implemented.Controls.Add(chkUdp);
-            implemented.Controls.Add(chkDns);
-            implemented.Controls.Add(lblDnsServers);
-            implemented.Controls.Add(txtDnsServers);
-            implemented.Controls.Add(chkDnsStripEdns);
-            implemented.Controls.Add(chkDnsForceTcp);
-            implemented.Controls.Add(lblDnsMin);
-            implemented.Controls.Add(numDnsMinTtl);
-            implemented.Controls.Add(lblDnsMax);
-            implemented.Controls.Add(numDnsMaxTtl);
-            implemented.Controls.Add(chkNtp);
-            implemented.Controls.Add(chkMdns);
-            implemented.Controls.Add(chkDhcp);
-            implemented.Controls.Add(chkAutoStart);
-            implemented.Controls.Add(chkNetwork);
-            implemented.Controls.Add(lblTTL);
-            implemented.Controls.Add(numTTL);
-            implemented.Controls.Add(lblTtlHint);
-            implemented.Controls.Add(chkIPID);
-            implemented.Controls.Add(chkTcpOptions);
-            implemented.Controls.Add(chkForward);
-            implemented.Controls.Add(chkMtuClamp);
-            implemented.Controls.Add(lblMss);
-            implemented.Controls.Add(numMssClamp);
-            implemented.Controls.Add(lblMssHint);
-            implemented.Controls.Add(chkTun);
-            implemented.Controls.Add(chkTunRoute);
-            implemented.Controls.Add(lblAdapter);
-            implemented.Controls.Add(txtTunAdapter);
-            implemented.Controls.Add(lblUpstream);
-            implemented.Controls.Add(cmbTunUpstream);
-            implemented.Controls.Add(lblTunIP);
-            implemented.Controls.Add(txtTunIP);
-            implemented.Controls.Add(lblGateway);
-            implemented.Controls.Add(txtTunGateway);
-            implemented.Controls.Add(lblPrefix);
-            implemented.Controls.Add(numPrefix);
-            implemented.Controls.Add(lblUserAgent);
-            implemented.Controls.Add(cmbUaPreset);
-            implemented.Controls.Add(lblUserAgentHint);
-            implemented.Controls.Add(chkIpv6Guard);
-            implemented.Controls.Add(lblIPv6Policy);
-            implemented.Controls.Add(cmbIpv6Policy);
-            implemented.Controls.Add(lblIPv6Hint);
-            implemented.Controls.Add(chkPortalBlock);
-            implemented.Controls.Add(lblPortalPrimary);
-            implemented.Controls.Add(txtPortalPrimary);
-            implemented.Controls.Add(lblPortalSecondary);
-            implemented.Controls.Add(txtPortalSecondary);
-            implemented.Controls.Add(chkDnsEmbedded);
-            implemented.Controls.Add(btnDetectDns);
-            implemented.Controls.Add(chkOutboundGuard);
-            implemented.Controls.Add(lblOutboundPorts);
-            implemented.Controls.Add(txtOutboundPorts);
-            implemented.Controls.Add(note);
+            // Tab「代理」：基础代理开关 + 指纹 + 自动启动
+            tabProxy.Controls.Add(lblMode);
+            tabProxy.Controls.Add(lblProfile);
+            tabProxy.Controls.Add(cmbProfile);
+            tabProxy.Controls.Add(chkEnabled);
+            tabProxy.Controls.Add(chkDeviceForge);
+            tabProxy.Controls.Add(chkHeaders);
+            tabProxy.Controls.Add(chkCaptive);
+            tabProxy.Controls.Add(chkAutoStart);
+            tabProxy.Controls.Add(lblUserAgent);
+            tabProxy.Controls.Add(cmbUaPreset);
+            tabProxy.Controls.Add(lblUserAgentHint);
 
-            var chkWebRtc = NewCheck("WebRTC 本地 IP 防泄漏（未实现）", false, 15, 18);
-            var chkStun = NewCheck("STUN MESSAGE-INTEGRITY 重算（未实现）", false, 330, 18);
-            var chkTls = NewCheck("TLS JA3/JA4 统一（未实现）", false, 15, 48);
+            // Tab「网络层」：DNS / NTP / mDNS / DHCP 规范化 + WinDivert 归一化 + TUN
+            tabNetwork.Controls.Add(chkUdp);
+            tabNetwork.Controls.Add(chkDns);
+            tabNetwork.Controls.Add(lblDnsServers);
+            tabNetwork.Controls.Add(txtDnsServers);
+            tabNetwork.Controls.Add(chkDnsStripEdns);
+            tabNetwork.Controls.Add(chkDnsForceTcp);
+            tabNetwork.Controls.Add(lblDnsMin);
+            tabNetwork.Controls.Add(numDnsMinTtl);
+            tabNetwork.Controls.Add(lblDnsMax);
+            tabNetwork.Controls.Add(numDnsMaxTtl);
+            tabNetwork.Controls.Add(chkNtp);
+            tabNetwork.Controls.Add(chkMdns);
+            tabNetwork.Controls.Add(chkDhcp);
+            tabNetwork.Controls.Add(chkNetwork);
+            tabNetwork.Controls.Add(lblTTL);
+            tabNetwork.Controls.Add(numTTL);
+            tabNetwork.Controls.Add(lblTtlHint);
+            tabNetwork.Controls.Add(chkIPID);
+            tabNetwork.Controls.Add(chkTcpOptions);
+            tabNetwork.Controls.Add(chkForward);
+            tabNetwork.Controls.Add(chkMtuClamp);
+            tabNetwork.Controls.Add(lblMss);
+            tabNetwork.Controls.Add(numMssClamp);
+            tabNetwork.Controls.Add(lblMssHint);
+            tabNetwork.Controls.Add(chkTun);
+            tabNetwork.Controls.Add(chkTunRoute);
+            tabNetwork.Controls.Add(lblAdapter);
+            tabNetwork.Controls.Add(txtTunAdapter);
+            tabNetwork.Controls.Add(lblUpstream);
+            tabNetwork.Controls.Add(cmbTunUpstream);
+            tabNetwork.Controls.Add(lblTunIP);
+            tabNetwork.Controls.Add(txtTunIP);
+            tabNetwork.Controls.Add(lblGateway);
+            tabNetwork.Controls.Add(txtTunGateway);
+            tabNetwork.Controls.Add(lblPrefix);
+            tabNetwork.Controls.Add(numPrefix);
+            tabNetwork.Controls.Add(note);
+
+            // Tab「安全」：IPv6 / Portal / 出站封堵 / 内嵌 DNS
+            tabSecurity.Controls.Add(chkIpv6Guard);
+            tabSecurity.Controls.Add(lblIPv6Policy);
+            tabSecurity.Controls.Add(cmbIpv6Policy);
+            tabSecurity.Controls.Add(lblIPv6Hint);
+            tabSecurity.Controls.Add(chkPortalBlock);
+            tabSecurity.Controls.Add(lblPortalPrimary);
+            tabSecurity.Controls.Add(txtPortalPrimary);
+            tabSecurity.Controls.Add(lblPortalSecondary);
+            tabSecurity.Controls.Add(txtPortalSecondary);
+            tabSecurity.Controls.Add(chkDnsEmbedded);
+            tabSecurity.Controls.Add(btnDetectDns);
+            tabSecurity.Controls.Add(chkOutboundGuard);
+            tabSecurity.Controls.Add(lblOutboundPorts);
+            tabSecurity.Controls.Add(txtOutboundPorts);
+
+            // Tab「监控」：核心监控（只读，不改包）+ 未实现项说明
+            tabMonitor.Controls.Add(chkMonitorEnabled);
+            tabMonitor.Controls.Add(chkMonitorTtl);
+            tabMonitor.Controls.Add(chkMonitorUa);
+            tabMonitor.Controls.Add(chkMonitorTls);
+            tabMonitor.Controls.Add(chkMonitorDns);
+            tabMonitor.Controls.Add(lblMonitorStatus);
+            tabMonitor.Controls.Add(btnToggleMonitor);
+
+            var chkWebRtc = NewCheck("WebRTC 本地 IP 防泄漏（未实现）", false, 15, 118);
+            var chkStun = NewCheck("STUN MESSAGE-INTEGRITY 重算（未实现）", false, 330, 118);
+            var chkTls = NewCheck("TLS JA3/JA4 统一（未实现）", false, 15, 148);
             chkWebRtc.Enabled = false;
             chkStun.Enabled = false;
             chkTls.Enabled = false;
-            var missingNote = new Label { Location = new Point(15, 72), Size = new Size(600, 26), ForeColor = Color.Gray };
+            var missingNote = new Label { Location = new Point(15, 172), Size = new Size(600, 26), ForeColor = Color.Gray };
             missingNote.Text = "HTTPS 当前是 TCP 透传，不做 MITM；核心监控只被动记录 ClientHello SNI/JA3，不改写 SDP/ClientHello。STUN 仅转发 UDP。";
-            missing.Controls.Add(chkWebRtc);
-            missing.Controls.Add(chkStun);
-            missing.Controls.Add(chkTls);
-            missing.Controls.Add(missingNote);
+            tabMonitor.Controls.Add(chkWebRtc);
+            tabMonitor.Controls.Add(chkStun);
+            tabMonitor.Controls.Add(chkTls);
+            tabMonitor.Controls.Add(missingNote);
 
-            monitorGroup.Controls.Add(chkMonitorEnabled);
-            monitorGroup.Controls.Add(chkMonitorTtl);
-            monitorGroup.Controls.Add(chkMonitorUa);
-            monitorGroup.Controls.Add(chkMonitorTls);
-            monitorGroup.Controls.Add(chkMonitorDns);
-            monitorGroup.Controls.Add(lblMonitorStatus);
-            monitorGroup.Controls.Add(btnToggleMonitor);
-
-            var grpProbe = new GroupBox { Text = "探针日志 / 连通性测试", Location = new Point(12, 1015), Size = new Size(640, 250), BackColor = Color.White };
             txtProbeLog = new TextBox { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical, BackColor = Color.White, Font = new Font("Consolas", 9F) };
             var probePanel = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(6, 6, 6, 6) };
             probePanel.SuspendLayout();
@@ -356,10 +370,22 @@ namespace WifiHotspot
             probePanel.Controls.Add(btnClearLog);
             probePanel.Controls.Add(btnDiagnose);
             probePanel.Controls.Add(btnTest);
+
+            // 探针日志固定在认证 Tab 底部（Anchor 底边），日志区 Fill
+            var grpProbe = new GroupBox
+            {
+                Text = "探针日志 / 连通性测试",
+                Location = new Point(10, 470),
+                Size = new Size(640, 250),
+                BackColor = Color.White,
+                Padding = new Padding(6),
+                Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
+            };
             grpProbe.Controls.Add(txtProbeLog);
             grpProbe.Controls.Add(probePanel);
+            tabAuth.Controls.Add(grpProbe);
 
-            lblResult = new Label { Location = new Point(12, 1275), Size = new Size(640, 30), ForeColor = Color.DarkGreen };
+            lblResult = new Label { Location = new Point(15, 200), Size = new Size(620, 30), ForeColor = Color.DarkGreen };
             lblResult.Text = (ProxyProcessManager.IsRunning() ? "代理运行" : "代理未运行") +
                              "；Wintun.dll " + (HotspotManager.WintunAvailable() ? "存在" : "缺失") +
                              "；网络层归一化 " + (NetworkNormalizer.Shared.IsRunning ? "运行" : "未运行（" + NetworkNormalizer.Shared.LastMessage + "）") +
@@ -368,6 +394,7 @@ namespace WifiHotspot
                               "；出站封堵 " + (settings.OutboundGuardEnabled ? (OutboundGuard.IsRunning ? "运行" : "未运行") : "已关闭") +
                                "；TTL 监控 " + TrafficMonitor.Shared.StatusText +
                               "；DNS 监控 " + DnsMonitor.Shared.StatusText;
+            tabAuth.Controls.Add(lblResult);
             lblMonitorStatus.Text = MonitorStatusText();
 
             var panel = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 48, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(8, 8, 8, 8) };
@@ -393,15 +420,14 @@ namespace WifiHotspot
             panel.Controls.Add(btnSaveRestart);
 
             probePanel.ResumeLayout(false);
-            content.ResumeLayout(false);
             panel.ResumeLayout(false);
-            content.Controls.Add(implemented);
-            content.Controls.Add(authGroup);
-            content.Controls.Add(monitorGroup);
-            content.Controls.Add(missing);
-            content.Controls.Add(grpProbe);
-            content.Controls.Add(lblResult);
-            Controls.Add(content);
+            tabs.TabPages.Add(tabProxy);
+            tabs.TabPages.Add(tabNetwork);
+            tabs.TabPages.Add(tabSecurity);
+            tabs.TabPages.Add(tabMonitor);
+            tabs.TabPages.Add(tabAuth);
+            tabs.ResumeLayout(false);
+            Controls.Add(tabs);
             Controls.Add(panel);
             ResumeLayout(false);
             PerformLayout();
@@ -977,6 +1003,18 @@ namespace WifiHotspot
                 Cursor = Cursors.Hand,
                 UseVisualStyleBackColor = false
             };
+        }
+
+        // 设置窗体 Tab 页：白色滚动画布，浅色边框，统一背景
+        private static TabPage NewTabPage(string caption)
+        {
+            var page = new TabPage(caption)
+            {
+                BackColor = Color.FromArgb(245, 247, 251),
+                AutoScroll = true,
+                Padding = new Padding(10)
+            };
+            return page;
         }
 
         private ProxySettings Collect()
