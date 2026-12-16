@@ -23,6 +23,56 @@
 | TTL / Hop Limit 归一化 | ✅（Wintun IPv4 TUN / WinDivert） | ✅ |
 | TLS JA3/JA4 统一 | ❌ | ❌ |
 
+## 架构流程
+
+```mermaid
+flowchart LR
+    subgraph CLIENT["客户端设备（手机 / 平板 / 笔记本）"]
+        C1["连接到热点 SSID<br/>192.168.137.x"]
+    end
+
+    subgraph HOST["Windows 本机（热点 + 代理）"]
+        direction TB
+        H1["热点虚拟网卡<br/>192.168.137.1"]
+        H2["代理与指纹归一化<br/>HTTP Header / TTL / DNS / UDP / TLS SNI 记录"]
+        H3["IPv6 / Portal / 出站封堵<br/>WinDivert / Wintun TUN"]
+    end
+
+    subgraph CAMPUS["校园网（广东天翼）"]
+        direction TB
+        N1["物理出口网卡<br/>172.17.x.x"]
+        N2["认证 AC<br/>218.19.237.230"]
+        N3["认证门户<br/>index_gz.jsp"]
+        N4["Internet"]
+    end
+
+    C1 --> H1
+    H1 --> H2
+    H2 --> H3
+    H3 --> N1
+    N1 --> N2
+    N2 <-->|"重定向 / CCTP 配置"| N3
+    N2 --> N4
+```
+
+**校园网自动认证（框架 + 插件，广东天翼 CCTP 客户端协议）**：
+
+```mermaid
+flowchart TD
+    S(["启动（auth.enabled + 凭据）"]) --> D["探测 captive 门户<br/>generate_204 或 IP 直连探针"]
+    D -->|"未认证（302 劫持）"| P["跟随重定向 → 门户页"]
+    P --> C{"门户含 CCTP 配置块？"}
+    C -->|"否"| U["portal page unusable<br/>该门户非 CCTP，需网页表单方案"]
+    C -->|"是"| W["提取 TicketURL / AuthURL<br/>解析 wlanacip / wlanuserip"]
+    W --> Z["ZSM 握手（POST TicketURL）<br/>获取 Algo-ID 与 Ticket"]
+    Z --> A{"Algo-ID 在算法池内？"}
+    A -->|"否"| UN["未知算法<br/>反馈 GUID 以扩展支持"]
+    A -->|"是"| L["加密登录 → AC 下发会话<br/>user_ip 绑定"]
+    L --> K["心跳保活（约 900s）<br/>会话丢失自动重认证"]
+    K -->|"会话过期"| D
+    K -->|"退出"| T["发送 term 下线请求"]
+```
+
 ## 功能
 
 - 一键创建 WiFi 热点（优先 Windows 移动热点 API，失败回退 `netsh wlan hostednetwork`）
