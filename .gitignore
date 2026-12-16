@@ -11,3 +11,6 @@ proxy/build/
 config.ini
 .vs/
 .DS_Store
+
+packages/
+

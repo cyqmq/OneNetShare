@@ -1,0 +1,47 @@
+<Window x:Class="WifiHotspot.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="OneNetShare 控制台" Height="820" Width="1340"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource MaterialDesignBackground}"
+        FontFamily="Microsoft YaHei UI">
+    <Grid Margin="32">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- 顶栏 -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <TextBlock Text="OneNetShare" FontSize="28" FontWeight="Bold"
+                           Foreground="{DynamicResource MaterialDesignBody}"/>
+                <TextBlock Text="校园网 WiFi 共享 · WPF 骨架" Margin="0,4,0,0" FontSize="12"
+                           Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+            </StackPanel>
+            <Border Grid.Column="1" VerticalAlignment="Center" CornerRadius="12"
+                    Background="{DynamicResource MaterialDesignCardBackground}" Padding="16,8">
+                <TextBlock Text="骨架运行中" FontWeight="SemiBold"
+                           Foreground="{DynamicResource MaterialDesignBody}"/>
+            </Border>
+        </Grid>
+
+        <!-- 主体卡片 -->
+        <Border Grid.Row="1" Margin="0,24,0,0" CornerRadius="24"
+                Background="{DynamicResource MaterialDesignCardBackground}" Padding="40">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                <TextBlock Text="WPF + MaterialDesign 骨架已启动" FontSize="22" FontWeight="Bold"
+                           Foreground="{DynamicResource MaterialDesignBody}" HorizontalAlignment="Center"/>
+                <TextBlock Text="业务逻辑已链接 · MaterialDesign 深色主题已加载"
+                           Margin="0,14,0,0" Foreground="{DynamicResource MaterialDesignBodyLight}"
+                           HorizontalAlignment="Center"/>
+                <Button Content="MaterialDesign 按钮" Margin="0,24,0,0" Padding="24,10"
+                        HorizontalAlignment="Center" Style="{StaticResource MaterialDesignRaisedButton}"/>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

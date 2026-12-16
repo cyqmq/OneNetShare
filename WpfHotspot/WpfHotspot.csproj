@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">x64</Platform>
+    <ProjectGuid>{B2C3D4E5-F6A7-8901-23BC-4567890ABCDE}</ProjectGuid>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>WifiHotspot</RootNamespace>
+    <AssemblyName>WpfHotspot</AssemblyName>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <FileAlignment>512</FileAlignment>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|x86' ">
+    <PlatformTarget>x86</PlatformTarget>
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\x86\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|x86' ">
+    <PlatformTarget>x86</PlatformTarget>
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\x86\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|x64' ">
+    <PlatformTarget>x64</PlatformTarget>
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\x64\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|x64' ">
+    <PlatformTarget>x64</PlatformTarget>
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\x64\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Management" />
+    <Reference Include="System.Security" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="WindowsBase" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- MaterialDesign 本地解压引用（无 dotnet / NuGet 集成，离线最稳） -->
+    <Reference Include="MaterialDesignThemes.Wpf">
+      <HintPath>..\packages\MaterialDesignThemes.4.9.0\lib\net462\MaterialDesignThemes.Wpf.dll</HintPath>
+    </Reference>
+    <Reference Include="MaterialDesignColors">
+      <HintPath>..\packages\MaterialDesignColors.2.1.4\lib\net462\MaterialDesignColors.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <ApplicationDefinition Include="App.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </ApplicationDefinition>
+    <Page Include="MainWindow.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="App.xaml.cs">
+      <DependentUpon>App.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="MainWindow.xaml.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Properties\AssemblyInfo.cs" />
+    <!-- 链接 WinForms 项目中的纯业务逻辑（无 UI 依赖，可复用） -->
+    <Compile Include="..\WifiHotspot\HotspotManager.cs">
+      <Link>Logic\HotspotManager.cs</Link>
+    </Compile>
+    <Compile Include="..\WifiHotspot\IcsManager.cs">
+      <Link>Logic\IcsManager.cs</Link>
+    </Compile>
+    <Compile Include="..\WifiHotspot\MobileHotspotManager.cs">
+      <Link>Logic\MobileHotspotManager.cs</Link>
+    </Compile>
+    <Compile Include="..\WifiHotspot\HotspotDiagnosis.cs">
+      <Link>Logic\HotspotDiagnosis.cs</Link>
+    </Compile>
+    <Compile Include="..\WifiHotspot\ProxyConfigManager.cs">
+      <Link>Logic\ProxyConfigManager.cs</Link>
+    </Compile>
+    <Compile Include="..\WifiHotspot\ProxyDiagnostics.cs">
+      <Link>Logic\ProxyDiagnostics.cs</Link>
+    </Compile>
+    <Compile Include="..\WifiHotspot\ProxyProcessManager.cs">
+      <Link>Logic\ProxyProcessManager.cs</Link>
+    </Compile>
+    <Compile Include="..\WifiHotspot\NetworkNormalizer.cs">
+      <Link>Logic\NetworkNormalizer.cs</Link>
+    </Compile>
+    <Compile Include="..\WifiHotspot\IPv6Guard.cs">
+      <Link>Logic\IPv6Guard.cs</Link>
+    </Compile>
+    <Compile Include="..\WifiHotspot\PortalGuard.cs">
+      <Link>Logic\PortalGuard.cs</Link>
+    </Compile>
+    <Compile Include="..\WifiHotspot\OutboundGuard.cs">
+      <Link>Logic\OutboundGuard.cs</Link>
+    </Compile>
+    <Compile Include="..\WifiHotspot\HotspotTiming.cs">
+      <Link>Logic\HotspotTiming.cs</Link>
+    </Compile>
+    <Compile Include="..\WifiHotspot\TrafficMonitor.cs">
+      <Link>Logic\TrafficMonitor.cs</Link>
+    </Compile>
+    <Compile Include="..\WifiHotspot\DnsMonitor.cs">
+      <Link>Logic\DnsMonitor.cs</Link>
+    </Compile>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="app.manifest" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>
