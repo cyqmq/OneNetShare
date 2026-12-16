@@ -56,6 +56,19 @@ namespace WifiHotspot
         public bool MonitorUa { get; set; }
         public bool MonitorTls { get; set; }
         public bool MonitorDns { get; set; }
+
+        // 校园网自动认证（框架 + 插件，auth 段）
+        public bool AuthEnabled { get; set; }
+        public string AuthProvider { get; set; }
+        public string AuthUsername { get; set; }
+        public string AuthPassword { get; set; }
+        public string AuthBindInterface { get; set; }
+        public string AuthDnsAddress { get; set; }
+        public string AuthDetectionURL { get; set; }
+        public string AuthUserAgent { get; set; }
+        public int AuthCheckInterval { get; set; }
+        public int AuthRetryInterval { get; set; }
+        public string AuthSessionsDir { get; set; }
     }
 
     public static class ProxyConfigManager
@@ -87,6 +100,7 @@ namespace WifiHotspot
             IDictionary<string, object> tun = GetDict(root, "tun");
             IDictionary<string, object> monitor = GetDict(root, "monitor");
             IDictionary<string, object> outboundGuard = GetDict(root, "outbound_guard");
+            IDictionary<string, object> auth = GetDict(root, "auth");
             int[] outboundUDPPorts = GetIntArray(outboundGuard, "udp_ports", DefaultOutboundUDPPorts);
             int[] outboundTCPPorts = GetIntArray(outboundGuard, "tcp_ports", DefaultOutboundTCPPorts);
             string profile = GetString(root, "default_profile", "chrome-win11");
@@ -140,7 +154,18 @@ namespace WifiHotspot
                 MonitorTtl = GetBool(monitor, "ttl", true),
                 MonitorUa = GetBool(monitor, "ua", true),
                 MonitorTls = GetBool(monitor, "tls", true),
-                MonitorDns = GetBool(monitor, "dns", true)
+                MonitorDns = GetBool(monitor, "dns", true),
+                AuthEnabled = GetBool(auth, "enabled", false),
+                AuthProvider = GetString(auth, "provider", "esurfing"),
+                AuthUsername = GetString(auth, "username", ""),
+                AuthPassword = GetString(auth, "password", ""),
+                AuthBindInterface = GetString(auth, "bind_interface", ""),
+                AuthDnsAddress = GetString(auth, "dns_address", ""),
+                AuthDetectionURL = GetString(auth, "detection_url", ""),
+                AuthUserAgent = GetString(auth, "user_agent", "auto"),
+                AuthCheckInterval = GetInt(auth, "check_interval", 10000),
+                AuthRetryInterval = GetInt(auth, "retry_interval", 10000),
+                AuthSessionsDir = GetString(auth, "sessions_dir", "")
             };
         }
 
@@ -254,6 +279,19 @@ namespace WifiHotspot
             SetBool(monitor, "ua", settings.MonitorUa);
             SetBool(monitor, "tls", settings.MonitorTls);
             SetBool(monitor, "dns", settings.MonitorDns);
+
+            IDictionary<string, object> auth = GetOrCreateDict(root, "auth");
+            SetBool(auth, "enabled", settings.AuthEnabled);
+            SetString(auth, "provider", string.IsNullOrEmpty(settings.AuthProvider) ? "esurfing" : settings.AuthProvider);
+            SetString(auth, "username", settings.AuthUsername ?? "");
+            SetString(auth, "password", settings.AuthPassword ?? "");
+            SetString(auth, "bind_interface", settings.AuthBindInterface ?? "");
+            SetString(auth, "dns_address", settings.AuthDnsAddress ?? "");
+            SetString(auth, "detection_url", settings.AuthDetectionURL ?? "");
+            SetString(auth, "user_agent", string.IsNullOrEmpty(settings.AuthUserAgent) ? "auto" : settings.AuthUserAgent);
+            SetInt(auth, "check_interval", settings.AuthCheckInterval <= 0 ? 10000 : settings.AuthCheckInterval);
+            SetInt(auth, "retry_interval", settings.AuthRetryInterval <= 0 ? 10000 : settings.AuthRetryInterval);
+            SetString(auth, "sessions_dir", settings.AuthSessionsDir ?? "");
 
             IDictionary<string, object> network = GetOrCreateDict(root, "network");
             SetBool(network, "enabled", settings.NetworkEnabled);

@@ -64,6 +64,13 @@ namespace WifiHotspot
         private readonly CheckBox chkMonitorTls;
         private readonly CheckBox chkMonitorDns;
         private readonly Label lblMonitorStatus;
+        private readonly CheckBox chkAuthEnabled;
+        private readonly ComboBox cmbAuthProvider;
+        private readonly TextBox txtAuthUsername;
+        private readonly TextBox txtAuthPassword;
+        private readonly TextBox txtAuthBind;
+        private readonly TextBox txtAuthDetect;
+        private readonly TextBox txtAuthUA;
         private readonly TextBox txtProbeLog;
         private readonly System.Windows.Forms.Timer probeTimer;
         private long _probeLogOffset;
@@ -91,11 +98,46 @@ namespace WifiHotspot
             ClientSize = new Size(680, 830);
             Font = new Font("Microsoft YaHei", 9F, FontStyle.Regular, GraphicsUnit.Point, 134);
 
-            var content = new Panel { Dock = DockStyle.Fill, AutoScroll = true, AutoScrollMinSize = new Size(0, 1210) };
+            var content = new Panel { Dock = DockStyle.Fill, AutoScroll = true, AutoScrollMinSize = new Size(0, 1390) };
             content.SuspendLayout();
             var implemented = new GroupBox { Text = "已实现功能", Location = new Point(12, 12), Size = new Size(640, 585) };
-            var monitorGroup = new GroupBox { Text = "核心监控（只读，不改包）", Location = new Point(12, 600), Size = new Size(640, 125) };
-            var missing = new GroupBox { Text = "未实现功能", Location = new Point(12, 735), Size = new Size(640, 100) };
+            var authGroup = new GroupBox { Text = "校园网自动认证（框架 + 插件）", Location = new Point(12, 600), Size = new Size(640, 170) };
+            chkAuthEnabled = NewCheck("启用校园网自动认证", settings.AuthEnabled, 15, 28);
+            var lblAuthProvider = new Label { Location = new Point(330, 31), AutoSize = true, Text = "协议插件:" };
+            cmbAuthProvider = new ComboBox { Location = new Point(395, 28), Size = new Size(120, 23), DropDownStyle = ComboBoxStyle.DropDownList };
+            foreach (string p in new[] { "esurfing" }) cmbAuthProvider.Items.Add(p);
+            if (!cmbAuthProvider.Items.Contains(settings.AuthProvider)) cmbAuthProvider.Items.Add(settings.AuthProvider);
+            cmbAuthProvider.SelectedItem = settings.AuthProvider;
+            var lblAuthUser = new Label { Location = new Point(15, 62), AutoSize = true, Text = "用户名:" };
+            txtAuthUsername = NewText(settings.AuthUsername, 110, 59, 180);
+            var lblAuthPass = new Label { Location = new Point(330, 62), AutoSize = true, Text = "密码:" };
+            txtAuthPassword = NewText(settings.AuthPassword, 395, 59, 180);
+            txtAuthPassword.UseSystemPasswordChar = true;
+            var lblAuthBind = new Label { Location = new Point(15, 94), AutoSize = true, Text = "绑定网卡:" };
+            txtAuthBind = NewText(settings.AuthBindInterface, 110, 91, 180);
+            var lblAuthDetect = new Label { Location = new Point(330, 94), AutoSize = true, Text = "探测URL:" };
+            txtAuthDetect = NewText(settings.AuthDetectionURL, 395, 91, 180);
+            var lblAuthUA = new Label { Location = new Point(15, 126), AutoSize = true, Text = "User-Agent:" };
+            txtAuthUA = NewText(settings.AuthUserAgent, 110, 123, 180);
+            var lblAuthNote = new Label { Location = new Point(15, 152), Size = new Size(600, 28), ForeColor = Color.Gray };
+            lblAuthNote.Text = "依赖广东天翼校园网（CCTP 客户端协议）；密码明文存 config.json。高级项（check_interval / retry_interval / sessions_dir）在 config.json。";
+            authGroup.Controls.Add(chkAuthEnabled);
+            authGroup.Controls.Add(lblAuthProvider);
+            authGroup.Controls.Add(cmbAuthProvider);
+            authGroup.Controls.Add(lblAuthUser);
+            authGroup.Controls.Add(txtAuthUsername);
+            authGroup.Controls.Add(lblAuthPass);
+            authGroup.Controls.Add(txtAuthPassword);
+            authGroup.Controls.Add(lblAuthBind);
+            authGroup.Controls.Add(txtAuthBind);
+            authGroup.Controls.Add(lblAuthDetect);
+            authGroup.Controls.Add(txtAuthDetect);
+            authGroup.Controls.Add(lblAuthUA);
+            authGroup.Controls.Add(txtAuthUA);
+            authGroup.Controls.Add(lblAuthNote);
+
+            var monitorGroup = new GroupBox { Text = "核心监控（只读，不改包）", Location = new Point(12, 775), Size = new Size(640, 125) };
+            var missing = new GroupBox { Text = "未实现功能", Location = new Point(12, 910), Size = new Size(640, 100) };
             var note = new Label { Location = new Point(15, 545), Size = new Size(600, 30), ForeColor = Color.Gray };
             note.Text = "内嵌 DNS 在全局 TUN / Linux redirect 的 UDP:53 拦截路径生效，先查本地缓存，未命中时经出口网卡 DNS 上游查询；ICS 原生模式下 53 由 Windows ICS 占用。WinDivert 只读监控 UDP:53 验证“手机是否发出”和“电脑是否转发”。TUN 与 WinDivert 网络层归一化互斥。";
 
@@ -300,7 +342,7 @@ namespace WifiHotspot
             monitorGroup.Controls.Add(lblMonitorStatus);
             monitorGroup.Controls.Add(btnToggleMonitor);
 
-            var grpProbe = new GroupBox { Text = "探针日志 / 连通性测试", Location = new Point(12, 840), Size = new Size(640, 250) };
+            var grpProbe = new GroupBox { Text = "探针日志 / 连通性测试", Location = new Point(12, 1015), Size = new Size(640, 250) };
             txtProbeLog = new TextBox { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical, BackColor = Color.White, Font = new Font("Consolas", 9F) };
             var probePanel = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(6, 6, 6, 6) };
             probePanel.SuspendLayout();
@@ -316,7 +358,7 @@ namespace WifiHotspot
             grpProbe.Controls.Add(txtProbeLog);
             grpProbe.Controls.Add(probePanel);
 
-            lblResult = new Label { Location = new Point(12, 1100), Size = new Size(640, 30), ForeColor = Color.DarkGreen };
+            lblResult = new Label { Location = new Point(12, 1275), Size = new Size(640, 30), ForeColor = Color.DarkGreen };
             lblResult.Text = (ProxyProcessManager.IsRunning() ? "代理运行" : "代理未运行") +
                              "；Wintun.dll " + (HotspotManager.WintunAvailable() ? "存在" : "缺失") +
                              "；网络层归一化 " + (NetworkNormalizer.Shared.IsRunning ? "运行" : "未运行（" + NetworkNormalizer.Shared.LastMessage + "）") +
@@ -353,6 +395,7 @@ namespace WifiHotspot
             content.ResumeLayout(false);
             panel.ResumeLayout(false);
             content.Controls.Add(implemented);
+            content.Controls.Add(authGroup);
             content.Controls.Add(monitorGroup);
             content.Controls.Add(missing);
             content.Controls.Add(grpProbe);
@@ -959,7 +1002,18 @@ namespace WifiHotspot
                 MonitorTtl = chkMonitorTtl.Checked,
                 MonitorUa = chkMonitorUa.Checked,
                 MonitorTls = chkMonitorTls.Checked,
-                MonitorDns = chkMonitorDns.Checked
+                MonitorDns = chkMonitorDns.Checked,
+                AuthEnabled = chkAuthEnabled.Checked,
+                AuthProvider = cmbAuthProvider.SelectedItem == null ? "esurfing" : cmbAuthProvider.SelectedItem.ToString(),
+                AuthUsername = txtAuthUsername.Text.Trim(),
+                AuthPassword = txtAuthPassword.Text,
+                AuthBindInterface = txtAuthBind.Text.Trim(),
+                AuthDetectionURL = txtAuthDetect.Text.Trim(),
+                AuthUserAgent = txtAuthUA.Text.Trim(),
+                AuthDnsAddress = current.AuthDnsAddress,
+                AuthCheckInterval = current.AuthCheckInterval,
+                AuthRetryInterval = current.AuthRetryInterval,
+                AuthSessionsDir = current.AuthSessionsDir
             };
         }
 
