@@ -97,15 +97,20 @@ namespace WifiHotspot
             ShowInTaskbar = false;
             ClientSize = new Size(680, 830);
             Font = new Font("Microsoft YaHei", 9F, FontStyle.Regular, GraphicsUnit.Point, 134);
-            BackColor = Color.FromArgb(245, 247, 251);
+            BackColor = Theme.BgBase;
 
             // 简洁布局：TabControl 分组（代理/网络层/安全/监控/认证），每 Tab 内滚动。
             var tabs = new TabControl
             {
                 Dock = DockStyle.Fill,
-                BackColor = Color.FromArgb(245, 247, 251),
-                Padding = new Point(12, 6)
+                BackColor = Theme.BgBase,
+                Padding = new Point(12, 6),
+                DrawMode = TabDrawMode.OwnerDrawFixed,
+                SizeMode = TabSizeMode.Fixed,
+                ItemSize = new Size(112, 32),
+                Font = Theme.FontBold
             };
+            tabs.DrawItem += Tabs_DrawItem;
             tabs.SuspendLayout();
             var tabProxy = NewTabPage("代理");
             var tabNetwork = NewTabPage("网络层");
@@ -131,7 +136,7 @@ namespace WifiHotspot
             txtAuthDetect = NewText(settings.AuthDetectionURL, 375, 94, 200);
             var lblAuthUA = new Label { Location = new Point(15, 131), AutoSize = true, Text = "User-Agent:" };
             txtAuthUA = NewText(settings.AuthUserAgent, 95, 128, 200);
-            var lblAuthNote = new Label { Location = new Point(15, 152), Size = new Size(600, 20), ForeColor = Color.Gray };
+            var lblAuthNote = new Label { Location = new Point(15, 152), Size = new Size(600, 20), ForeColor = Theme.TextMuted };
             lblAuthNote.Text = "广东天翼 CCTP 客户端协议；密码经 DPAPI 加密存 config.json。";
             tabAuth.Controls.Add(chkAuthEnabled);
             tabAuth.Controls.Add(lblAuthProvider);
@@ -148,7 +153,7 @@ namespace WifiHotspot
             tabAuth.Controls.Add(txtAuthUA);
             tabAuth.Controls.Add(lblAuthNote);
 
-            var note = new Label { Location = new Point(15, 545), Size = new Size(600, 30), ForeColor = Color.Gray };
+            var note = new Label { Location = new Point(15, 545), Size = new Size(600, 30), ForeColor = Theme.TextMuted };
             note.Text = "内嵌 DNS 在全局 TUN / Linux redirect 的 UDP:53 拦截路径生效，先查本地缓存，未命中时经出口网卡 DNS 上游查询；ICS 原生模式下 53 由 Windows ICS 占用。WinDivert 只读监控 UDP:53 验证“手机是否发出”和“电脑是否转发”。TUN 与 WinDivert 网络层归一化互斥。";
 
             var lblMode = new Label { Location = new Point(15, 28), AutoSize = true, Text = "运行模式: forward (Windows)" };
@@ -180,14 +185,14 @@ namespace WifiHotspot
             chkNetwork = NewCheck("网络层指纹归一化 (WinDivert)", settings.NetworkEnabled, 15, 215);
             var lblTTL = new Label { Location = new Point(300, 218), AutoSize = true, Text = "强制 TTL:" };
             numTTL = new NumericUpDown { Location = new Point(360, 215), Size = new Size(65, 23), Minimum = 1, Maximum = 255, Value = initialTTL };
-            lblTtlHint = new Label { Location = new Point(435, 212), Size = new Size(190, 32), ForeColor = Color.DarkGreen };
+            lblTtlHint = new Label { Location = new Point(435, 212), Size = new Size(190, 32), ForeColor = Theme.Ok };
             chkIPID = NewCheck("IPID 归一化", settings.NetworkIPID, 15, 245);
             chkTcpOptions = NewCheck("TCP SYN 选项归一化", settings.NetworkTCPOptions, 200, 245);
             chkForward = NewCheck("同时接管转发流量", settings.NetworkForward, 430, 245);
             chkMtuClamp = NewCheck("MTU/MSS 钳制 (自动降级)", settings.MtuClampEnabled, 15, 275);
             var lblMss = new Label { Location = new Point(190, 278), AutoSize = true, Text = "MSS:" };
             numMssClamp = new NumericUpDown { Location = new Point(230, 275), Size = new Size(65, 23), Minimum = 576, Maximum = 1460, Value = settings.MssClamp > 0 ? settings.MssClamp : 1460, Enabled = settings.MtuClampEnabled };
-            var lblMssHint = new Label { Location = new Point(305, 274), Size = new Size(320, 30), ForeColor = Color.Gray };
+            var lblMssHint = new Label { Location = new Point(305, 274), Size = new Size(320, 30), ForeColor = Theme.TextMuted };
             lblMssHint.Text = "网站握手异常时开启；1460 偏大，建议先试 1360 或 1280。";
             chkTun = NewCheck("全局 TUN 接管 (Wintun)", settings.TunEnabled, 15, 305);
             chkTunRoute = NewCheck("接管默认路由与 DNS", settings.TunRoute, 200, 305);
@@ -211,7 +216,7 @@ namespace WifiHotspot
             cmbUaPreset.DisplayMember = "Value";
             cmbUaPreset.ValueMember = "Key";
             cmbUaPreset.SelectedValue = uaPresets.ContainsKey(settings.UAPreset) ? settings.UAPreset : "chrome-158-windows";
-            var lblUserAgentHint = new Label { Location = new Point(550, 390), Size = new Size(85, 32), ForeColor = Color.Gray, Text = "内置 UA 库，自动对齐 Client Hints" };
+            var lblUserAgentHint = new Label { Location = new Point(550, 390), Size = new Size(85, 32), ForeColor = Theme.TextMuted, Text = "内置 UA 库，自动对齐 Client Hints" };
             chkIpv6Guard = NewCheck("启用 IPv6 转发封禁", settings.IPv6GuardEnabled, 15, 423);
             var lblIPv6Policy = new Label { Location = new Point(170, 426), AutoSize = true, Text = "策略:" };
             cmbIpv6Policy = new ComboBox { Location = new Point(210, 423), Size = new Size(335, 23), DropDownStyle = ComboBoxStyle.DropDownList, Enabled = settings.IPv6GuardEnabled };
@@ -222,7 +227,7 @@ namespace WifiHotspot
             cmbIpv6Policy.DisplayMember = "Value";
             cmbIpv6Policy.ValueMember = "Key";
             cmbIpv6Policy.SelectedValue = ipv6Policies.ContainsKey(settings.IPv6Policy) ? settings.IPv6Policy : "block";
-            var lblIPv6Hint = new Label { Location = new Point(550, 420), Size = new Size(85, 32), ForeColor = Color.DarkRed, Text = "有 GUA 时建议封禁" };
+            var lblIPv6Hint = new Label { Location = new Point(550, 420), Size = new Size(85, 32), ForeColor = Theme.Warn, Text = "有 GUA 时建议封禁" };
             chkPortalBlock = NewCheck("封堵认证门户主/备 IP（禁手机后台弹窗）", settings.PortalBlockEnabled, 15, 450);
             var lblPortalPrimary = new Label { Location = new Point(300, 453), AutoSize = true, Text = "主IP:" };
             txtPortalPrimary = NewText(settings.PortalPrimaryIP, 340, 450, 110);
@@ -245,7 +250,7 @@ namespace WifiHotspot
             var btnToggleMonitor = NewButton("启动/停止监控", 108);
             btnToggleMonitor.Location = new Point(510, 58);
             btnToggleMonitor.Click += ToggleMonitor;
-            lblMonitorStatus = new Label { Location = new Point(155, 58), Size = new Size(340, 52), ForeColor = Color.DarkBlue };
+            lblMonitorStatus = new Label { Location = new Point(155, 58), Size = new Size(340, 52), ForeColor = Theme.Info };
             Action updateMonitorControls = delegate
             {
                 bool enabled = chkMonitorEnabled.Checked;
@@ -351,14 +356,14 @@ namespace WifiHotspot
             chkWebRtc.Enabled = false;
             chkStun.Enabled = false;
             chkTls.Enabled = false;
-            var missingNote = new Label { Location = new Point(15, 172), Size = new Size(600, 26), ForeColor = Color.Gray };
+            var missingNote = new Label { Location = new Point(15, 172), Size = new Size(600, 26), ForeColor = Theme.TextMuted };
             missingNote.Text = "HTTPS 当前是 TCP 透传，不做 MITM；核心监控只被动记录 ClientHello SNI/JA3，不改写 SDP/ClientHello。STUN 仅转发 UDP。";
             tabMonitor.Controls.Add(chkWebRtc);
             tabMonitor.Controls.Add(chkStun);
             tabMonitor.Controls.Add(chkTls);
             tabMonitor.Controls.Add(missingNote);
 
-            txtProbeLog = new TextBox { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical, BackColor = Color.White, Font = new Font("Consolas", 9F) };
+            txtProbeLog = new TextBox { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical, BackColor = Theme.BgSunken, ForeColor = Theme.TextMuted, BorderStyle = BorderStyle.None, Font = Theme.FontMono };
             var probePanel = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(6, 6, 6, 6) };
             probePanel.SuspendLayout();
             var btnTest = NewPrimaryButton("一键连通性测试", 150);
@@ -377,7 +382,7 @@ namespace WifiHotspot
                 Text = "探针日志 / 连通性测试",
                 Location = new Point(10, 470),
                 Size = new Size(640, 250),
-                BackColor = Color.White,
+                BackColor = Theme.BgRaised,
                 Padding = new Padding(6),
                 Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
             };
@@ -385,7 +390,7 @@ namespace WifiHotspot
             grpProbe.Controls.Add(probePanel);
             tabAuth.Controls.Add(grpProbe);
 
-            lblResult = new Label { Location = new Point(15, 200), Size = new Size(620, 30), ForeColor = Color.DarkGreen };
+            lblResult = new Label { Location = new Point(15, 200), Size = new Size(620, 30), ForeColor = Theme.Ok };
             lblResult.Text = (ProxyProcessManager.IsRunning() ? "代理运行" : "代理未运行") +
                              "；Wintun.dll " + (HotspotManager.WintunAvailable() ? "存在" : "缺失") +
                              "；网络层归一化 " + (NetworkNormalizer.Shared.IsRunning ? "运行" : "未运行（" + NetworkNormalizer.Shared.LastMessage + "）") +
@@ -431,6 +436,7 @@ namespace WifiHotspot
             Controls.Add(panel);
             ResumeLayout(false);
             PerformLayout();
+            ApplyDarkRecursive(this);
 
             probeTimer = new System.Windows.Forms.Timer { Interval = 800 };
             probeTimer.Tick += delegate { RefreshProbeLog(false); };
@@ -541,12 +547,12 @@ namespace WifiHotspot
             int recommended = ProxyConfigManager.RecommendedTTL(profile);
             if ((int)numTTL.Value == recommended)
             {
-                lblTtlHint.ForeColor = Color.DarkGreen;
+                lblTtlHint.ForeColor = Theme.Ok;
                 lblTtlHint.Text = profile + " 推荐 TTL=" + recommended + "，已自动填入";
             }
             else
             {
-                lblTtlHint.ForeColor = Color.DarkOrange;
+                lblTtlHint.ForeColor = Theme.Warn;
                 lblTtlHint.Text = "注意：与 " + profile + " 推荐 TTL=" + recommended + " 不一致，可能暴露系统指纹";
             }
         }
@@ -962,16 +968,26 @@ namespace WifiHotspot
                 Checked = checkedValue,
                 AutoSize = true,
                 Location = new Point(x, y),
-                UseVisualStyleBackColor = true
+                ForeColor = Theme.TextPrimary,
+                FlatStyle = FlatStyle.Flat,
+                UseVisualStyleBackColor = false
             };
         }
 
         private static TextBox NewText(string value, int x, int y, int width)
         {
-            return new TextBox { Text = value ?? string.Empty, Location = new Point(x, y), Size = new Size(width, 23) };
+            return new TextBox
+            {
+                Text = value ?? string.Empty,
+                Location = new Point(x, y),
+                Size = new Size(width, 23),
+                BackColor = Theme.BgSunken,
+                ForeColor = Theme.TextPrimary,
+                BorderStyle = BorderStyle.FixedSingle
+            };
         }
 
-        // 扁平中性按钮（白底 + 灰边 + 深灰字），与主窗体按钮风格一致
+        // 扁平中性按钮（卡片底 + 弱边框 + 次级字）
         private static Button NewButton(string caption, int width = 108)
         {
             return new Button
@@ -980,15 +996,15 @@ namespace WifiHotspot
                 AutoSize = false,
                 Size = new Size(width, 30),
                 FlatStyle = FlatStyle.Flat,
-                FlatAppearance = { BorderSize = 1, BorderColor = Color.FromArgb(203, 213, 225), MouseOverBackColor = Color.FromArgb(241, 245, 249) },
-                BackColor = Color.White,
-                ForeColor = Color.FromArgb(51, 65, 85),
+                FlatAppearance = { BorderSize = 1, BorderColor = Theme.BorderSubtle, MouseOverBackColor = Theme.BgRaisedHover },
+                BackColor = Theme.BgRaised,
+                ForeColor = Theme.TextSecondary,
                 Cursor = Cursors.Hand,
                 UseVisualStyleBackColor = false
             };
         }
 
-        // 扁平主按钮（蓝色强调），用于最主要的动作
+        // 扁平主按钮（冷青强调）
         private static Button NewPrimaryButton(string caption, int width = 108)
         {
             return new Button
@@ -997,24 +1013,75 @@ namespace WifiHotspot
                 AutoSize = false,
                 Size = new Size(width, 30),
                 FlatStyle = FlatStyle.Flat,
-                FlatAppearance = { BorderSize = 0, MouseOverBackColor = Color.FromArgb(29, 78, 216) },
-                BackColor = Color.FromArgb(37, 99, 235),
-                ForeColor = Color.White,
+                FlatAppearance = { BorderSize = 0, MouseOverBackColor = Theme.AccentBorder },
+                BackColor = Theme.Accent,
+                ForeColor = Theme.HeroText,
                 Cursor = Cursors.Hand,
                 UseVisualStyleBackColor = false
             };
         }
 
-        // 设置窗体 Tab 页：白色滚动画布，浅色边框，统一背景
+        // 设置窗体 Tab 页：深色滚动画布
         private static TabPage NewTabPage(string caption)
         {
             var page = new TabPage(caption)
             {
-                BackColor = Color.FromArgb(245, 247, 251),
+                BackColor = Theme.BgBase,
                 AutoScroll = true,
                 Padding = new Padding(10)
             };
             return page;
+        }
+
+        // 深色 tab 头（OwnerDrawFixed）：选中用高亮底 + 主文字，未选次级文字
+        private static void Tabs_DrawItem(object sender, DrawItemEventArgs e)
+        {
+            var tabs = (TabControl)sender;
+            if (e.Index < 0 || e.Index >= tabs.TabPages.Count) return;
+            TabPage page = tabs.TabPages[e.Index];
+            bool selected = e.Index == tabs.SelectedIndex;
+            Rectangle r = e.Bounds;
+            using (var bg = new SolidBrush(selected ? Theme.BgRaisedHover : Theme.BgBase))
+                e.Graphics.FillRectangle(bg, r);
+            Color fg = selected ? Theme.TextPrimary : Theme.TextSecondary;
+            TextRenderer.DrawText(e.Graphics, page.Text, Theme.FontBold, r, fg,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        }
+
+        // 递归深色化：仅处理仍为系统默认色的控件，不覆盖已设主题色
+        private static void ApplyDarkRecursive(Control c)
+        {
+            foreach (Control child in c.Controls)
+            {
+                if (child is ComboBox cb)
+                {
+                    if (cb.BackColor == SystemColors.Window) cb.BackColor = Theme.BgSunken;
+                    if (cb.ForeColor == SystemColors.WindowText) cb.ForeColor = Theme.TextPrimary;
+                    cb.FlatStyle = FlatStyle.Flat;
+                }
+                else if (child is NumericUpDown nu)
+                {
+                    if (nu.BackColor == SystemColors.Window) nu.BackColor = Theme.BgSunken;
+                    if (nu.ForeColor == SystemColors.WindowText) nu.ForeColor = Theme.TextPrimary;
+                    nu.BorderStyle = BorderStyle.FixedSingle;
+                }
+                else if (child is TextBox tb)
+                {
+                    if (tb.BackColor == SystemColors.Window) tb.BackColor = Theme.BgSunken;
+                    if (tb.ForeColor == SystemColors.WindowText) tb.ForeColor = Theme.TextPrimary;
+                }
+                else if (child is Label lbl)
+                {
+                    if (lbl.ForeColor == SystemColors.ControlText) lbl.ForeColor = Theme.TextPrimary;
+                }
+                else if (child is CheckBox chk)
+                {
+                    if (chk.ForeColor == SystemColors.ControlText) chk.ForeColor = Theme.TextPrimary;
+                    if (chk.BackColor == SystemColors.Control) chk.BackColor = Color.Transparent;
+                    chk.FlatStyle = FlatStyle.Flat;
+                }
+                ApplyDarkRecursive(child);
+            }
         }
 
         private ProxySettings Collect()

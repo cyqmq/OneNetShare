@@ -123,7 +123,7 @@ namespace WifiHotspot
             this.navProxy = NewSideButton("代理设置", 318, new System.EventHandler(this.navProxy_Click));
             this.navEnvironment = NewSideButton("环境检测", 370, new System.EventHandler(this.navEnvironment_Click));
 
-            this.sidebar.BackColor = System.Drawing.Color.FromArgb(15, 23, 42);
+            this.sidebar.BackColor = Theme.BgBase;
             this.sidebar.Controls.Add(this.lblBrand);
             this.sidebar.Controls.Add(this.lblBrandSub);
             this.sidebar.Controls.Add(this.navDashboard);
@@ -141,7 +141,7 @@ namespace WifiHotspot
 
             this.lblBrand.AutoSize = true;
             this.lblBrand.Font = new System.Drawing.Font("Microsoft YaHei", 16F, System.Drawing.FontStyle.Bold);
-            this.lblBrand.ForeColor = System.Drawing.Color.White;
+            this.lblBrand.ForeColor = Theme.TextPrimary;
             this.lblBrand.Location = new System.Drawing.Point(18, 22);
             this.lblBrand.Name = "lblBrand";
             this.lblBrand.Size = new System.Drawing.Size(160, 34);
@@ -149,16 +149,16 @@ namespace WifiHotspot
             this.lblBrand.Text = "OneNetShare";
 
             this.lblBrandSub.AutoSize = true;
-            this.lblBrandSub.ForeColor = System.Drawing.Color.FromArgb(148, 163, 184);
+            this.lblBrandSub.ForeColor = Theme.TextSecondary;
             this.lblBrandSub.Location = new System.Drawing.Point(19, 58);
             this.lblBrandSub.Name = "lblBrandSub";
             this.lblBrandSub.Size = new System.Drawing.Size(150, 17);
             this.lblBrandSub.TabIndex = 1;
             this.lblBrandSub.Text = "热点 / 代理控制台";
 
-            this.lblSidebarStatus.BackColor = System.Drawing.Color.FromArgb(30, 41, 59);
-            this.lblSidebarStatus.Font = new System.Drawing.Font("Microsoft YaHei", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(134)));
-            this.lblSidebarStatus.ForeColor = System.Drawing.Color.FromArgb(134, 239, 172);
+            this.lblSidebarStatus.BackColor = Theme.BgRaised;
+            this.lblSidebarStatus.Font = Theme.FontBase;
+            this.lblSidebarStatus.ForeColor = Theme.Ok;
             this.lblSidebarStatus.Location = new System.Drawing.Point(14, 686);
             this.lblSidebarStatus.Name = "lblSidebarStatus";
             this.lblSidebarStatus.Padding = new System.Windows.Forms.Padding(10, 10, 10, 10);
@@ -166,7 +166,7 @@ namespace WifiHotspot
             this.lblSidebarStatus.TabIndex = 5;
             this.lblSidebarStatus.Text = "系统状态\n正在检测...";
 
-            this.header.BackColor = System.Drawing.Color.White;
+            this.header.BackColor = Theme.BgBase;
             this.header.Controls.Add(this.lblHeaderTitle);
             this.header.Controls.Add(this.lblHeaderSubtitle);
             this.header.Controls.Add(this.lblHeaderStatus);
@@ -178,7 +178,7 @@ namespace WifiHotspot
 
             this.lblHeaderTitle.AutoSize = true;
             this.lblHeaderTitle.Font = new System.Drawing.Font("Microsoft YaHei", 12F, System.Drawing.FontStyle.Bold);
-            this.lblHeaderTitle.ForeColor = System.Drawing.Color.FromArgb(15, 23, 42);
+            this.lblHeaderTitle.ForeColor = Theme.TextPrimary;
             this.lblHeaderTitle.Location = new System.Drawing.Point(24, 11);
             this.lblHeaderTitle.Name = "lblHeaderTitle";
             this.lblHeaderTitle.Size = new System.Drawing.Size(76, 22);
@@ -186,7 +186,7 @@ namespace WifiHotspot
             this.lblHeaderTitle.Text = "仪表盘";
 
             this.lblHeaderSubtitle.AutoSize = true;
-            this.lblHeaderSubtitle.ForeColor = System.Drawing.Color.FromArgb(100, 116, 139);
+            this.lblHeaderSubtitle.ForeColor = Theme.TextSecondary;
             this.lblHeaderSubtitle.Location = new System.Drawing.Point(116, 14);
             this.lblHeaderSubtitle.Name = "lblHeaderSubtitle";
             this.lblHeaderSubtitle.Size = new System.Drawing.Size(400, 17);
@@ -195,8 +195,8 @@ namespace WifiHotspot
 
             this.lblHeaderStatus.AutoSize = true;
             this.lblHeaderStatus.Cursor = System.Windows.Forms.Cursors.Hand;
-            this.lblHeaderStatus.Font = new System.Drawing.Font("Microsoft YaHei", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(134)));
-            this.lblHeaderStatus.ForeColor = System.Drawing.Color.FromArgb(71, 85, 105);
+            this.lblHeaderStatus.Font = Theme.FontBase;
+            this.lblHeaderStatus.ForeColor = Theme.TextSecondary;
             this.lblHeaderStatus.Location = new System.Drawing.Point(640, 14);
             this.lblHeaderStatus.Name = "lblHeaderStatus";
             this.lblHeaderStatus.Size = new System.Drawing.Size(440, 17);
@@ -205,7 +205,7 @@ namespace WifiHotspot
             this.lblHeaderStatus.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
             this.lblHeaderStatus.Click += new System.EventHandler(this.navDashboard_Click);
 
-            this.contentHost.BackColor = System.Drawing.Color.FromArgb(245, 247, 251);
+            this.contentHost.BackColor = Theme.BgBase;
             this.contentHost.Controls.Add(this.pageMonitor);
             this.contentHost.Controls.Add(this.pageFeatures);
             this.contentHost.Controls.Add(this.pageConfig);
@@ -230,8 +230,8 @@ namespace WifiHotspot
             ConfigurePage(this.pageEnvironment, "pageEnvironment");
             this.pageEnvironment.Visible = false;
 
-            this.lblEnvironmentSummary.Font = new System.Drawing.Font("Microsoft YaHei", 10F, System.Drawing.FontStyle.Bold);
-            this.lblEnvironmentSummary.ForeColor = System.Drawing.Color.FromArgb(51, 65, 85);
+            this.lblEnvironmentSummary.Font = Theme.FontBold;
+            this.lblEnvironmentSummary.ForeColor = Theme.TextPrimary;
             this.lblEnvironmentSummary.Location = new System.Drawing.Point(6, 6);
             this.lblEnvironmentSummary.Name = "lblEnvironmentSummary";
             this.lblEnvironmentSummary.Size = new System.Drawing.Size(650, 60);
@@ -247,7 +247,10 @@ namespace WifiHotspot
             this.pageEnvironment.Controls.Add(this.btnEnvironmentRefresh);
 
             this.txtEnvironmentReport.Location = new System.Drawing.Point(6, 78);
-            this.txtEnvironmentReport.Multiline = true;
+            this.txtEnvironmentReport.BackColor = Theme.BgSunken;
+            this.txtEnvironmentReport.ForeColor = Theme.TextPrimary;
+            this.txtEnvironmentReport.BorderStyle = System.Windows.Forms.BorderStyle.None;
+            this.txtEnvironmentReport.Font = Theme.FontMono;
             this.txtEnvironmentReport.Name = "txtEnvironmentReport";
             this.txtEnvironmentReport.ReadOnly = true;
             this.txtEnvironmentReport.ScrollBars = System.Windows.Forms.ScrollBars.Both;
@@ -257,24 +260,33 @@ namespace WifiHotspot
             this.txtEnvironmentReport.WordWrap = false;
             this.pageEnvironment.Controls.Add(this.txtEnvironmentReport);
 
+            // Hero：冰蓝大卡（Dark Tonal 风格顶部主视觉）
+            this.cardHero = new RoundedCard();
+            this.cardHero.Fill = Theme.HeroBg;
+            this.cardHero.Location = new System.Drawing.Point(0, 0);
+            this.cardHero.Name = "cardHero";
+            this.cardHero.Size = new System.Drawing.Size(1038, 84);
+            this.cardHero.TabIndex = 0;
+            this.pageDashboard.Controls.Add(this.cardHero);
+
             this.lblHeroTitle.AutoSize = true;
-            this.lblHeroTitle.Font = new System.Drawing.Font("Microsoft YaHei", 20F, System.Drawing.FontStyle.Bold);
-            this.lblHeroTitle.ForeColor = System.Drawing.Color.FromArgb(30, 64, 175);
-            this.lblHeroTitle.Location = new System.Drawing.Point(4, 2);
+            this.lblHeroTitle.Font = Theme.FontHero;
+            this.lblHeroTitle.ForeColor = Theme.HeroText;
+            this.lblHeroTitle.Location = new System.Drawing.Point(24, 5);
             this.lblHeroTitle.Name = "lblHeroTitle";
             this.lblHeroTitle.Size = new System.Drawing.Size(250, 38);
             this.lblHeroTitle.TabIndex = 0;
             this.lblHeroTitle.Text = "热点状态检测中";
-            this.pageDashboard.Controls.Add(this.lblHeroTitle);
+            this.cardHero.Controls.Add(this.lblHeroTitle);
 
-            this.lblHeroStatus.Font = new System.Drawing.Font("Microsoft YaHei", 10F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(134)));
-            this.lblHeroStatus.ForeColor = System.Drawing.Color.FromArgb(71, 85, 105);
-            this.lblHeroStatus.Location = new System.Drawing.Point(6, 38);
+            this.lblHeroStatus.Font = Theme.FontBase;
+            this.lblHeroStatus.ForeColor = Theme.HeroText;
+            this.lblHeroStatus.Location = new System.Drawing.Point(26, 42);
             this.lblHeroStatus.Name = "lblHeroStatus";
-            this.lblHeroStatus.Size = new System.Drawing.Size(1030, 46);
+            this.lblHeroStatus.Size = new System.Drawing.Size(1000, 38);
             this.lblHeroStatus.TabIndex = 1;
             this.lblHeroStatus.Text = "正在检测热点、代理和监控状态...";
-            this.pageDashboard.Controls.Add(this.lblHeroStatus);
+            this.cardHero.Controls.Add(this.lblHeroStatus);
 
             AddMetricCard(this.pageDashboard, 0, 92, "热点", out this.cardMetricHotspot, out this.lblMetricHotspot, "点击进入热点配置");
             AddMetricCard(this.pageDashboard, 210, 92, "代理", out this.cardMetricProxy, out this.lblMetricProxy, "点击进入代理设置");
@@ -291,8 +303,8 @@ namespace WifiHotspot
             this.btnDashboardRefresh.Click += new System.EventHandler(this.btnDashboardRefresh_Click);
             this.btnDashboardDiagnosis = NewSecondaryButton("诊断报告", 460, 42, 138, 36);
             this.btnDashboardDiagnosis.Click += new System.EventHandler(this.btnDashboardDiagnosis_Click);
-            this.lblAlerts.Font = new System.Drawing.Font("Microsoft YaHei", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(134)));
-            this.lblAlerts.ForeColor = System.Drawing.Color.FromArgb(51, 65, 85);
+            this.lblAlerts.Font = Theme.FontBase;
+            this.lblAlerts.ForeColor = Theme.TextSecondary;
             this.lblAlerts.Location = new System.Drawing.Point(16, 88);
             this.lblAlerts.Name = "lblAlerts";
             this.lblAlerts.Size = new System.Drawing.Size(588, 60);
@@ -324,11 +336,16 @@ namespace WifiHotspot
             this.btnStateJump = NewSecondaryButton("管理功能", 858, 12, 160, 30);
             this.btnStateJump.Click += new System.EventHandler(this.navFeatures_Click);
             this.lblDashProxy = NewStateLabel(18, 52, 490);
-            this.lblDashNetwork = NewStateLabel(18, 88, 490);
-            this.lblDashMonitor = NewStateLabel(18, 124, 490);
-            this.lblDashGuards = NewStateLabel(18, 160, 490);
-            this.lblDashHeader = NewStateLabel(18, 196, 490);
-            this.lblDashTun = NewStateLabel(530, 52, 490);
+            this.lblDashNetwork = NewStateLabel(18, 96, 490);
+            this.lblDashTun = NewStateLabel(18, 140, 490);
+            this.lblDashHeader = NewStateLabel(18, 184, 490);
+            this.lblDashIPv6 = NewStateLabel(18, 228, 490);
+            this.lblDashPortal = NewStateLabel(530, 52, 490);
+            this.lblDashOutbound = NewStateLabel(530, 96, 490);
+            this.lblDashMonitorTtl = NewStateLabel(530, 140, 490);
+            this.lblDashMonitorDns = NewStateLabel(530, 184, 490);
+            this.lblDashMonitor.Visible = false;
+            this.lblDashGuards.Visible = false;
             this.cardState.Controls.Add(this.btnStateJump);
             this.cardState.Controls.Add(this.lblDashProxy);
             this.cardState.Controls.Add(this.lblDashNetwork);
@@ -336,10 +353,15 @@ namespace WifiHotspot
             this.cardState.Controls.Add(this.lblDashGuards);
             this.cardState.Controls.Add(this.lblDashHeader);
             this.cardState.Controls.Add(this.lblDashTun);
+            this.cardState.Controls.Add(this.lblDashIPv6);
+            this.cardState.Controls.Add(this.lblDashPortal);
+            this.cardState.Controls.Add(this.lblDashOutbound);
+            this.cardState.Controls.Add(this.lblDashMonitorTtl);
+            this.cardState.Controls.Add(this.lblDashMonitorDns);
             this.pageDashboard.Controls.Add(this.cardState);
 
             this.lblFooter.AutoSize = true;
-            this.lblFooter.ForeColor = System.Drawing.Color.FromArgb(148, 163, 184);
+            this.lblFooter.ForeColor = Theme.TextMuted;
             this.lblFooter.Location = new System.Drawing.Point(6, 680);
             this.lblFooter.Name = "lblFooter";
             this.lblFooter.Size = new System.Drawing.Size(700, 17);
@@ -347,7 +369,7 @@ namespace WifiHotspot
             this.lblFooter.Text = "需要管理员权限运行 · Windows 10/11 x86/x64 · 版本 1.0";
             this.pageDashboard.Controls.Add(this.lblFooter);
 
-            this.grpSettings.BackColor = System.Drawing.Color.White;
+            this.grpSettings.BackColor = Theme.BgRaised;
             this.grpSettings.Controls.Add(this.lblTopology);
             this.grpSettings.Controls.Add(this.cmbTopology);
             this.grpSettings.Controls.Add(this.lblSsid);
@@ -417,7 +439,9 @@ namespace WifiHotspot
             this.chkShowPassword.Size = new System.Drawing.Size(60, 21);
             this.chkShowPassword.TabIndex = 6;
             this.chkShowPassword.Text = "显示";
-            this.chkShowPassword.UseVisualStyleBackColor = true;
+            this.chkShowPassword.UseVisualStyleBackColor = false;
+            this.chkShowPassword.BackColor = System.Drawing.Color.Transparent;
+            this.chkShowPassword.ForeColor = Theme.TextSecondary;
             this.chkShowPassword.CheckedChanged += new System.EventHandler(this.chkShowPassword_CheckedChanged);
 
             this.lblAdapter.AutoSize = true;
@@ -451,7 +475,7 @@ namespace WifiHotspot
             this.cmbWirelessAdapter.Visible = false;
 
             this.lblDirection.AutoSize = false;
-            this.lblDirection.ForeColor = System.Drawing.Color.FromArgb(37, 99, 235);
+            this.lblDirection.ForeColor = Theme.Info;
             this.lblDirection.Location = new System.Drawing.Point(18, 199);
             this.lblDirection.Name = "lblDirection";
             this.lblDirection.Size = new System.Drawing.Size(660, 24);
@@ -475,8 +499,8 @@ namespace WifiHotspot
             this.pageConfig.Controls.Add(this.btnRefresh);
             this.pageConfig.Controls.Add(this.btnSave);
 
-            this.lblConfigHint.Font = new System.Drawing.Font("Microsoft YaHei", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(134)));
-            this.lblConfigHint.ForeColor = System.Drawing.Color.FromArgb(100, 116, 139);
+            this.lblConfigHint.Font = Theme.FontBase;
+            this.lblConfigHint.ForeColor = Theme.TextMuted;
             this.lblConfigHint.Location = new System.Drawing.Point(4, 342);
             this.lblConfigHint.Name = "lblConfigHint";
             this.lblConfigHint.Size = new System.Drawing.Size(900, 60);
@@ -501,7 +525,7 @@ namespace WifiHotspot
             this.btnFeatureSave.Click += new System.EventHandler(this.btnFeatureSave_Click);
             this.btnFeatureAdvanced = NewSecondaryButton("更多代理参数", 172, 516, 160, 40);
             this.btnFeatureAdvanced.Click += new System.EventHandler(this.btnProxy_Click);
-            this.lblFeatureHint.ForeColor = System.Drawing.Color.FromArgb(100, 116, 139);
+            this.lblFeatureHint.ForeColor = Theme.TextMuted;
             this.lblFeatureHint.Location = new System.Drawing.Point(344, 522);
             this.lblFeatureHint.Name = "lblFeatureHint";
             this.lblFeatureHint.Size = new System.Drawing.Size(680, 30);
@@ -531,14 +555,16 @@ namespace WifiHotspot
             this.txtMonitorLog.ScrollBars = System.Windows.Forms.ScrollBars.Vertical;
             this.txtMonitorLog.Size = new System.Drawing.Size(314, 440);
             this.txtMonitorLog.TabIndex = 0;
-            this.txtMonitorLog.BackColor = System.Drawing.Color.White;
-            this.txtMonitorLog.Font = new System.Drawing.Font("Consolas", 9F);
+            this.txtMonitorLog.BackColor = Theme.BgSunken;
+            this.txtMonitorLog.ForeColor = Theme.TextMuted;
+            this.txtMonitorLog.BorderStyle = System.Windows.Forms.BorderStyle.None;
+            this.txtMonitorLog.Font = Theme.FontMono;
             logCard.Controls.Add(this.txtMonitorLog);
             this.pageMonitor.Controls.Add(logCard);
 
             System.Windows.Forms.Panel detailCard = NewCard("运行状态明细", 0, 532, 1038, 140);
-            this.lblStatus.Font = new System.Drawing.Font("Microsoft YaHei", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(134)));
-            this.lblStatus.ForeColor = System.Drawing.Color.FromArgb(51, 65, 85);
+            this.lblStatus.Font = Theme.FontBase;
+            this.lblStatus.ForeColor = Theme.TextSecondary;
             this.lblStatus.Location = new System.Drawing.Point(16, 42);
             this.lblStatus.Name = "lblStatus";
             this.lblStatus.Size = new System.Drawing.Size(1000, 80);
@@ -554,6 +580,7 @@ namespace WifiHotspot
 
             this.AutoScaleDimensions = new System.Drawing.SizeF(8F, 16F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
+            this.BackColor = Theme.BgBase;
             this.ClientSize = new System.Drawing.Size(1320, 800);
             this.Controls.Add(this.contentHost);
             this.Controls.Add(this.header);
@@ -572,7 +599,7 @@ namespace WifiHotspot
         {
             page.AutoScroll = true;
             page.AutoScrollMinSize = new System.Drawing.Size(1040, 700);
-            page.BackColor = System.Drawing.Color.FromArgb(245, 247, 251);
+            page.BackColor = Theme.BgBase;
             page.Dock = System.Windows.Forms.DockStyle.Fill;
             page.Location = new System.Drawing.Point(20, 18);
             page.Name = name;
@@ -582,10 +609,10 @@ namespace WifiHotspot
         private static System.Windows.Forms.Button NewSideButton(string text, int y, System.EventHandler click)
         {
             var button = new System.Windows.Forms.Button();
-            button.BackColor = System.Drawing.Color.FromArgb(30, 41, 59);
+            button.BackColor = Theme.BgBase;
             button.FlatAppearance.BorderSize = 0;
             button.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            button.ForeColor = System.Drawing.Color.FromArgb(226, 232, 240);
+            button.ForeColor = Theme.TextSecondary;
             button.Location = new System.Drawing.Point(14, y);
             button.Name = "nav" + text;
             button.Padding = new System.Windows.Forms.Padding(16, 0, 0, 0);
@@ -600,15 +627,14 @@ namespace WifiHotspot
 
         private static System.Windows.Forms.Panel NewCard(string title, int x, int y, int width, int height)
         {
-            var card = new System.Windows.Forms.Panel();
-            card.BackColor = System.Drawing.Color.White;
+            var card = new RoundedCard();
             card.Location = new System.Drawing.Point(x, y);
             card.Name = "card" + title;
             card.Size = new System.Drawing.Size(width, height);
             var label = new System.Windows.Forms.Label();
             label.AutoSize = true;
-            label.Font = new System.Drawing.Font("Microsoft YaHei", 11F, System.Drawing.FontStyle.Bold);
-            label.ForeColor = System.Drawing.Color.FromArgb(30, 41, 59);
+            label.Font = Theme.FontCardTitle;
+            label.ForeColor = Theme.TextPrimary;
             label.Location = new System.Drawing.Point(16, 12);
             label.Text = title;
             card.Controls.Add(label);
@@ -620,13 +646,13 @@ namespace WifiHotspot
             card = NewCard(title, x, y, 198, 105);
             value = new System.Windows.Forms.Label();
             value.AutoSize = true;
-            value.Font = new System.Drawing.Font("Microsoft YaHei", 18F, System.Drawing.FontStyle.Bold);
-            value.ForeColor = System.Drawing.Color.FromArgb(15, 23, 42);
+            value.Font = Theme.FontHero;
+            value.ForeColor = Theme.TextPrimary;
             value.Location = new System.Drawing.Point(16, 40);
             value.Text = "检测中";
             var hintLabel = new System.Windows.Forms.Label();
             hintLabel.AutoSize = true;
-            hintLabel.ForeColor = System.Drawing.Color.FromArgb(100, 116, 139);
+            hintLabel.ForeColor = Theme.TextMuted;
             hintLabel.Location = new System.Drawing.Point(16, 76);
             hintLabel.Text = hint;
             card.Controls.Add(value);
@@ -636,8 +662,8 @@ namespace WifiHotspot
 
         private static System.Windows.Forms.Label NewStateLabel(int x, int y, int width = 490)
         {
-            var label = new System.Windows.Forms.Label();
-            label.Font = new System.Drawing.Font("Microsoft YaHei", 10F, System.Drawing.FontStyle.Bold);
+            var label = new BadgeLabel();
+            label.Font = Theme.FontBold;
             label.Location = new System.Drawing.Point(x, y);
             label.Name = "state" + y;
             label.Size = new System.Drawing.Size(width, 26);
@@ -652,21 +678,23 @@ namespace WifiHotspot
             toggle.Location = new System.Drawing.Point(20, y + 12);
             toggle.Name = "chk" + title;
             toggle.Size = new System.Drawing.Size(20, 20);
-            toggle.UseVisualStyleBackColor = true;
+            toggle.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
+            toggle.BackColor = System.Drawing.Color.Transparent;
+            toggle.UseVisualStyleBackColor = false;
             var titleLabel = new System.Windows.Forms.Label();
             titleLabel.AutoSize = true;
-            titleLabel.Font = new System.Drawing.Font("Microsoft YaHei", 10F, System.Drawing.FontStyle.Bold);
-            titleLabel.ForeColor = System.Drawing.Color.FromArgb(30, 41, 59);
+            titleLabel.Font = Theme.FontBold;
+            titleLabel.ForeColor = Theme.TextPrimary;
             titleLabel.Location = new System.Drawing.Point(52, y + 4);
             titleLabel.Text = title;
             var detail = new System.Windows.Forms.Label();
             detail.AutoSize = true;
-            detail.ForeColor = System.Drawing.Color.FromArgb(100, 116, 139);
+            detail.ForeColor = Theme.TextMuted;
             detail.Location = new System.Drawing.Point(52, y + 26);
             detail.Text = description;
-            state.Font = new System.Drawing.Font("Microsoft YaHei", 10F, System.Drawing.FontStyle.Bold);
-            state.Location = new System.Drawing.Point(720, y + 12);
-            state.Size = new System.Drawing.Size(300, 24);
+            state.Font = Theme.FontBold;
+            state.Location = new System.Drawing.Point(720, y + 8);
+            state.Size = new System.Drawing.Size(300, 26);
             state.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
             state.Text = "检测中";
             parent.Controls.Add(toggle);
@@ -678,10 +706,10 @@ namespace WifiHotspot
         private static System.Windows.Forms.Button NewPrimaryButton(string text, int x, int y, int width, int height)
         {
             var button = new System.Windows.Forms.Button();
-            button.BackColor = System.Drawing.Color.FromArgb(37, 99, 235);
+            button.BackColor = Theme.Accent;
             button.FlatAppearance.BorderSize = 0;
             button.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            button.ForeColor = System.Drawing.Color.White;
+            button.ForeColor = Theme.HeroText;
             button.Location = new System.Drawing.Point(x, y);
             button.Size = new System.Drawing.Size(width, height);
             button.TabIndex = 3;
@@ -693,10 +721,10 @@ namespace WifiHotspot
         private static System.Windows.Forms.Button NewDangerButton(string text, int x, int y, int width, int height)
         {
             var button = new System.Windows.Forms.Button();
-            button.BackColor = System.Drawing.Color.FromArgb(220, 53, 69);
-            button.FlatAppearance.BorderSize = 0;
+            button.BackColor = Theme.WarnSoft;
+            button.FlatAppearance.BorderColor = Theme.BorderSubtle;
             button.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            button.ForeColor = System.Drawing.Color.White;
+            button.ForeColor = Theme.Warn;
             button.Location = new System.Drawing.Point(x, y);
             button.Size = new System.Drawing.Size(width, height);
             button.TabIndex = 4;
@@ -708,10 +736,10 @@ namespace WifiHotspot
         private static System.Windows.Forms.Button NewSecondaryButton(string text, int x, int y, int width, int height)
         {
             var button = new System.Windows.Forms.Button();
-            button.BackColor = System.Drawing.Color.White;
-            button.FlatAppearance.BorderColor = System.Drawing.Color.FromArgb(203, 213, 225);
+            button.BackColor = Theme.BgRaised;
+            button.FlatAppearance.BorderColor = Theme.BorderSubtle;
             button.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            button.ForeColor = System.Drawing.Color.FromArgb(51, 65, 85);
+            button.ForeColor = Theme.TextSecondary;
             button.Location = new System.Drawing.Point(x, y);
             button.Size = new System.Drawing.Size(width, height);
             button.TabIndex = 5;
@@ -749,6 +777,7 @@ namespace WifiHotspot
         private System.Windows.Forms.Button btnEnvironmentDiagnosis;
         private System.Windows.Forms.Label lblHeroTitle;
         private System.Windows.Forms.Label lblHeroStatus;
+        private RoundedCard cardHero;
         private System.Windows.Forms.Label lblMetricHotspot;
         private System.Windows.Forms.Label lblMetricProxy;
         private System.Windows.Forms.Label lblMetricMonitor;
@@ -776,6 +805,11 @@ namespace WifiHotspot
         private System.Windows.Forms.Label lblDashGuards;
         private System.Windows.Forms.Label lblDashHeader;
         private System.Windows.Forms.Label lblDashTun;
+        private System.Windows.Forms.Label lblDashIPv6;
+        private System.Windows.Forms.Label lblDashPortal;
+        private System.Windows.Forms.Label lblDashOutbound;
+        private System.Windows.Forms.Label lblDashMonitorTtl;
+        private System.Windows.Forms.Label lblDashMonitorDns;
         private System.Windows.Forms.Panel grpSettings;
         private System.Windows.Forms.Label lblTopology;
         private System.Windows.Forms.ComboBox cmbTopology;

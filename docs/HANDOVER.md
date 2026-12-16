@@ -341,7 +341,16 @@ GOOS=windows GOARCH=amd64 go build -o build/hotspot-proxy-win-x64.exe   ./cmd/ho
 - **UI 简洁化**（`3f61319`）：设置窗体从单滚动页（1390px）改 `TabControl` 5 页（代理/网络层/安全/监控/认证），每页白卡滚动；探针日志挪到认证 Tab 底部；未实现项合并进监控 Tab。字段名/事件不变，构建 x86/x64 干净。
 - **dev 分支流程**：`dev`=测试/开发，`main`=稳定发布；README「分支说明」段说明切换与合并流程。
 
-### B.8 真实校园网验证指引（2026-12-16）
+### B.7.6 Dark Tonal Console 主题重构（2026-12-16，用户「风格定调 + 换色」）
+> 用户定调「Dark Tonal Console / 现代 Bento 仪表盘」，并指定**严格同源冷青体系**（页面 `#0B1214`、卡片 `#142226`、内嵌 `#1C2E33`、Hero 冰蓝 `#BFD6FF`/`#A2BEEB`、Hero 深字 `#142D4C`、主字 `#F0F6F8`、次字 `#8FA3A8`、弱字 `#758A90`、操作胶囊 `#284047`/`#D7E6EA`）；**取消大红**，异常/未知用冰蓝/灰蓝/低饱和琥珀。
+- **`Theme.cs`（新）**：上述调色板统一收口，含字体、圆角常量（卡片 24 / 胶囊 12 / 按钮 12）。
+- **`RoundedCard.cs`（新）**：`RoundedCard`（Region 圆角 + 自绘背景，无黑硬边框，层级靠明暗）+ `BadgeLabel`（胶囊状态：低饱和底 + 同色文字，`SetHealth` 设置语义色；继承 `Label` 以便与现有字段/`as` 转换兼容）。
+- **主窗体**：sidebar/header/contentHost/页面/卡片/按钮全部冷青；`NewCard` 改 `RoundedCard`；`NewStateLabel` 改 `BadgeLabel`；新增**冰蓝 Hero 卡**（`cardHero`，承载 `lblHeroTitle`/`lblHeroStatus`，标题固定 `HeroText` 深色不随状态变色）；总览**每功能独立 BadgeLabel 行**（原 `lblDashGuards`/`lblDashMonitor` 被多功能复用导致**状态矛盾**，现拆为 IPv6/Portal/Outbound/TTL/DNS 独立行并加「功能名: 状态」前缀，修复**总览缺功能名**）；按钮扁平化（主 CTA 冷青、停止用低饱和琥珀、次级卡片底）；`DarkenRecursive` 递归深色化仍为系统默认色的控件。
+- **设置窗体**：TabControl `OwnerDrawFixed` 深色 tab 头（选中高亮底）；`NewButton`/`NewPrimaryButton`/`NewCheck`/`NewText` 冷青；提示色改 `TextMuted`/`Ok`/`Warn`/`Info`；探针日志深色等宽；`ApplyDarkRecursive` 递归深色化。
+- **诊断窗体**：`BackColor`/`TextBox`/按钮冷青。
+- **去除大红**：`HealthColor`（红/橙/绿硬编码）删除，`SetState`/`SetMetric` 内联 `Theme` 语义色；`snapshot.Color` 与 hero/sidebar/header 状态色全部改用 `Theme.Ok/Warn/Err/Info/TextSecondary`（无 `Color.Red`/`Green`/`DarkRed` 等）。
+- 构建 x86/x64 干净；GUI 启动冒烟无崩溃。
+
 
 > 本机无校园网，需在校园环境实测。**前提**：广东天翼校园网 + 有效账号 + 已用浏览器登录过一次（获取 Portal 环境）。
 

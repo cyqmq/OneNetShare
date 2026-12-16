@@ -18,7 +18,9 @@ namespace WifiHotspot
             MinimizeBox = false;
             ShowInTaskbar = false;
             ClientSize = new Size(680, 460);
-            Font = new Font("Microsoft YaHei", 9F, FontStyle.Regular, GraphicsUnit.Point, 134);
+            Font = Theme.FontBase;
+            BackColor = Theme.BgBase;
+            ForeColor = Theme.TextPrimary;
 
             var text = new TextBox
             {
@@ -27,8 +29,10 @@ namespace WifiHotspot
                 WordWrap = true,
                 ScrollBars = ScrollBars.Vertical,
                 Dock = DockStyle.Fill,
-                BackColor = Color.White,
-                Font = Font,
+                BackColor = Theme.BgSunken,
+                ForeColor = Theme.TextPrimary,
+                BorderStyle = BorderStyle.None,
+                Font = Theme.FontMono,
                 Text = BuildText(diagnosis)
             };
 
@@ -68,9 +72,9 @@ namespace WifiHotspot
                 AutoSize = true,
                 MinimumSize = new Size(120, 30),
                 FlatStyle = FlatStyle.Flat,
-                FlatAppearance = { BorderSize = 1, BorderColor = Color.FromArgb(203, 213, 225), MouseOverBackColor = Color.FromArgb(241, 245, 249) },
-                BackColor = Color.White,
-                ForeColor = Color.FromArgb(51, 65, 85),
+                FlatAppearance = { BorderSize = 1, BorderColor = Theme.BorderSubtle, MouseOverBackColor = Theme.BgRaisedHover },
+                BackColor = Theme.BgRaised,
+                ForeColor = Theme.TextSecondary,
                 Cursor = Cursors.Hand,
                 UseVisualStyleBackColor = false
             };

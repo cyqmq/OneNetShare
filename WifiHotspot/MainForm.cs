@@ -79,6 +79,7 @@ namespace WifiHotspot
         public MainForm()
         {
             InitializeComponent();
+            DarkenRecursive(this);
             _configPath = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 "WifiHotspot", "config.ini");
@@ -88,7 +89,7 @@ namespace WifiHotspot
         {
             if (!HotspotManager.IsAdministrator())
             {
-                lblStatus.ForeColor = Color.Red;
+                lblStatus.ForeColor = Theme.Err;
                 lblStatus.Text = "警告：当前不是管理员权限，热点功能无法正常工作。\n请右键程序 → 以管理员身份运行。";
                 SetHotspotButtons(false, false);
             }
@@ -479,7 +480,7 @@ namespace WifiHotspot
                 selectedWireless = _wirelessAdapters[cmbWirelessAdapter.SelectedIndex];
 
             SetHotspotButtons(false, false);
-            lblStatus.ForeColor = Color.Blue;
+            lblStatus.ForeColor = Theme.Info;
             lblStatus.Text = "正在启动热点，请稍候...";
             lblStatus.Refresh();
 
@@ -607,7 +608,7 @@ namespace WifiHotspot
             string ssid = txtSsid.Text;
             string password = txtPassword.Text;
             SetHotspotButtons(false, false);
-            lblStatus.ForeColor = Color.Blue;
+            lblStatus.ForeColor = Theme.Info;
             lblStatus.Text = "正在停止热点...";
             lblStatus.Refresh();
 
@@ -923,8 +924,8 @@ namespace WifiHotspot
             foreach (Button button in navButtons)
             {
                 bool selected = button == active;
-                button.BackColor = selected ? Color.FromArgb(37, 99, 235) : Color.FromArgb(30, 41, 59);
-                button.ForeColor = selected ? Color.White : Color.FromArgb(226, 232, 240);
+                button.BackColor = selected ? Theme.AccentSoft : Theme.BgBase;
+                button.ForeColor = selected ? Theme.TextPrimary : Theme.TextSecondary;
             }
         }
 
@@ -1165,7 +1166,8 @@ namespace WifiHotspot
 
             int clientCount = snapshot.Clients != null ? snapshot.Clients.Count : 0;
             lblHeroTitle.Text = running ? "热点运行中" : effective == HotspotStatus.Stopped ? "热点已停止" : "热点状态异常";
-            lblHeroTitle.ForeColor = running ? Color.FromArgb(22, 101, 52) : effective == HotspotStatus.Stopped ? Color.FromArgb(180, 83, 9) : Color.FromArgb(153, 27, 27);
+            // Hero 卡为冰蓝底，标题固定深色文字（用户要求）；状态由 lblHeroStatus 与总览 Badge 表达
+            lblHeroTitle.ForeColor = Theme.HeroText;
             lblHeroStatus.Text = "状态: " + snapshot.Detail
                 + "\nSSID: " + (string.IsNullOrWhiteSpace(txtSsid.Text) ? "—" : txtSsid.Text)
                 + "    拓扑: " + TopologyText()
@@ -1189,15 +1191,16 @@ namespace WifiHotspot
                 settings.Enabled ? (snapshot.ProxyRunning ? "运行" : "待启动") : "关闭",
                 monitorRunning ? "运行" : "待启动",
                 _lastStatusRefresh);
-            lblHeaderStatus.ForeColor = issues.Count == 0 ? Color.FromArgb(71, 85, 105) : Color.FromArgb(180, 83, 9);
+            lblHeaderStatus.ForeColor = issues.Count == 0 ? Theme.TextSecondary : Theme.Warn;
 
             ApplyDashboardClients(snapshot.Clients, running);
 
             lblAlerts.Text = issues.Count == 0
                 ? "未发现异常。所有已启用的功能均在预期状态；未启用的功能不计入异常。"
                 : string.Join("\n", issues.ToArray());
+            lblAlerts.ForeColor = issues.Count == 0 ? Theme.TextSecondary : Theme.Warn;
             lblSidebarStatus.Text = "系统状态\n" + (issues.Count == 0 ? (running ? "运行正常" : "待启动热点") : issues.Count + " 项需要关注");
-            lblSidebarStatus.ForeColor = issues.Count == 0 ? Color.FromArgb(134, 239, 172) : Color.FromArgb(253, 224, 71);
+            lblSidebarStatus.ForeColor = issues.Count == 0 ? Theme.Ok : Theme.Warn;
         }
 
         private void RefreshFeatureStates(StatusSnapshot snapshot, List<string> issues)
@@ -1210,114 +1213,115 @@ namespace WifiHotspot
             bool dnsRunning = snapshot.DnsRunning;
 
             if (!settings.Enabled)
-                SetStatePair(lblProxyState, lblDashProxy, proxyRunning ? "运行中·开关已关" : "已关闭", proxyRunning ? FeatureHealth.Warning : FeatureHealth.Disabled);
+                SetStatePair(lblProxyState, lblDashProxy, proxyRunning ? "运行中·开关已关" : "已关闭", proxyRunning ? FeatureHealth.Warning : FeatureHealth.Disabled, "代理: " + (proxyRunning ? "运行中(开关已关)" : "已关闭"));
             else if (!hotspotRunning && !proxyRunning)
-                SetStatePair(lblProxyState, lblDashProxy, "待热点启动", FeatureHealth.Info);
+                SetStatePair(lblProxyState, lblDashProxy, "待热点启动", FeatureHealth.Info, "代理: 待热点启动");
             else if (proxyRunning)
-                SetStatePair(lblProxyState, lblDashProxy, "运行中", FeatureHealth.Ok);
+                SetStatePair(lblProxyState, lblDashProxy, "运行中", FeatureHealth.Ok, "代理: 运行中");
             else
             {
-                SetStatePair(lblProxyState, lblDashProxy, "未运行", FeatureHealth.Error);
+                SetStatePair(lblProxyState, lblDashProxy, "未运行", FeatureHealth.Error, "代理: 未运行");
                 issues.Add("代理服务已启用但未运行。");
             }
 
             bool headerOn = settings.Enabled && settings.DeviceForgeEnabled && settings.Headers;
             SetStatePair(lblHeaderState, lblDashHeader, !headerOn ? "已关闭" : proxyRunning ? "已启用" : "已配置·待代理运行",
-                !headerOn ? FeatureHealth.Disabled : proxyRunning ? FeatureHealth.Ok : FeatureHealth.Info);
+                !headerOn ? FeatureHealth.Disabled : proxyRunning ? FeatureHealth.Ok : FeatureHealth.Info,
+                "Header 画像: " + (!headerOn ? "已关闭" : proxyRunning ? "已启用" : "待代理运行"));
 
             SetStatePair(lblDeviceForgeState, null, !settings.DeviceForgeEnabled ? "已关闭" : proxyRunning ? "已启用" : "已配置·待代理运行",
                 !settings.DeviceForgeEnabled ? FeatureHealth.Disabled : proxyRunning ? FeatureHealth.Ok : FeatureHealth.Info);
 
             if (settings.TunEnabled)
-                SetStatePair(lblNetworkState, lblDashNetwork, "由 TUN 接管", FeatureHealth.Info);
+                SetStatePair(lblNetworkState, lblDashNetwork, "由 TUN 接管", FeatureHealth.Info, "网络层: 由 TUN 接管");
             else if (IsWiredWifiMode())
-                SetStatePair(lblNetworkState, lblDashNetwork, "有线模式跳过", FeatureHealth.Info);
+                SetStatePair(lblNetworkState, lblDashNetwork, "有线模式跳过", FeatureHealth.Info, "网络层: 有线模式跳过");
             else if (!settings.NetworkEnabled)
-                SetStatePair(lblNetworkState, lblDashNetwork, "已关闭", FeatureHealth.Disabled);
+                SetStatePair(lblNetworkState, lblDashNetwork, "已关闭", FeatureHealth.Disabled, "网络层: 已关闭");
             else if (snapshot.NetworkRunning)
-                SetStatePair(lblNetworkState, lblDashNetwork, "运行中", FeatureHealth.Ok);
+                SetStatePair(lblNetworkState, lblDashNetwork, "运行中", FeatureHealth.Ok, "网络层: 运行中");
             else if (!admin)
             {
-                SetStatePair(lblNetworkState, lblDashNetwork, "缺少管理员权限", FeatureHealth.Error);
+                SetStatePair(lblNetworkState, lblDashNetwork, "缺少管理员权限", FeatureHealth.Error, "网络层: 缺权限");
                 issues.Add("网络层归一化缺少管理员权限。");
             }
             else
             {
-                SetStatePair(lblNetworkState, lblDashNetwork, "未运行", FeatureHealth.Error);
+                SetStatePair(lblNetworkState, lblDashNetwork, "未运行", FeatureHealth.Error, "网络层: 未运行");
                 issues.Add("网络层归一化已启用但未运行。");
             }
 
             if (!settings.TunEnabled)
-                SetStatePair(lblTunState, lblDashTun, "已关闭", FeatureHealth.Disabled);
+                SetStatePair(lblTunState, lblDashTun, "已关闭", FeatureHealth.Disabled, "全局 TUN: 已关闭");
             else if (!proxyRunning)
-                SetStatePair(lblTunState, lblDashTun, "待代理运行", FeatureHealth.Info);
+                SetStatePair(lblTunState, lblDashTun, "待代理运行", FeatureHealth.Info, "全局 TUN: 待代理运行");
             else
-                SetStatePair(lblTunState, lblDashTun, "已启用", FeatureHealth.Ok);
+                SetStatePair(lblTunState, lblDashTun, "已启用", FeatureHealth.Ok, "全局 TUN: 已启用");
 
             if (!settings.IPv6GuardEnabled)
-                SetStatePair(lblIPv6State, lblDashGuards, "已关闭", FeatureHealth.Disabled);
+                SetStatePair(lblIPv6State, lblDashIPv6, "已关闭", FeatureHealth.Disabled, "IPv6 封禁: 已关闭");
             else if (snapshot.IPv6Running)
-                SetStatePair(lblIPv6State, lblDashGuards, "封禁运行中", FeatureHealth.Ok);
+                SetStatePair(lblIPv6State, lblDashIPv6, "封禁运行中", FeatureHealth.Ok, "IPv6 封禁: 运行中");
             else if (hotspotRunning)
-                SetStatePair(lblIPv6State, lblDashGuards, "无需封禁", FeatureHealth.Info);
+                SetStatePair(lblIPv6State, lblDashIPv6, "无需封禁", FeatureHealth.Info, "IPv6 封禁: 无需封禁");
             else
-                SetStatePair(lblIPv6State, lblDashGuards, "待热点检测", FeatureHealth.Info);
+                SetStatePair(lblIPv6State, lblDashIPv6, "待热点检测", FeatureHealth.Info, "IPv6 封禁: 待热点检测");
 
             bool portalIpMissing = string.IsNullOrWhiteSpace(settings.PortalPrimaryIP) && string.IsNullOrWhiteSpace(settings.PortalSecondaryIP);
             if (!settings.PortalBlockEnabled)
-                SetStatePair(lblPortalState, null, "已关闭", FeatureHealth.Disabled);
+                SetStatePair(lblPortalState, lblDashPortal, "已关闭", FeatureHealth.Disabled, "Portal 封堵: 已关闭");
             else if (portalIpMissing)
             {
-                SetStatePair(lblPortalState, null, "缺少门户 IP", FeatureHealth.Error);
+                SetStatePair(lblPortalState, lblDashPortal, "缺少门户 IP", FeatureHealth.Error, "Portal 封堵: 缺少 IP");
                 issues.Add("Portal 封堵已开启但未配置主/备 IP。");
             }
             else if (snapshot.PortalRunning)
-                SetStatePair(lblPortalState, null, "封堵运行中", FeatureHealth.Ok);
+                SetStatePair(lblPortalState, lblDashPortal, "封堵运行中", FeatureHealth.Ok, "Portal 封堵: 运行中");
             else if (hotspotRunning)
             {
-                SetStatePair(lblPortalState, null, "未运行", FeatureHealth.Error);
+                SetStatePair(lblPortalState, lblDashPortal, "未运行", FeatureHealth.Error, "Portal 封堵: 未运行");
                 issues.Add("Portal 封堵已启用但未运行。");
             }
             else
-                SetStatePair(lblPortalState, null, "待热点启动", FeatureHealth.Info);
+                SetStatePair(lblPortalState, lblDashPortal, "待热点启动", FeatureHealth.Info, "Portal 封堵: 待启动");
 
             if (!settings.OutboundGuardEnabled)
-                SetStatePair(lblOutboundState, null, "已关闭", FeatureHealth.Disabled);
+                SetStatePair(lblOutboundState, lblDashOutbound, "已关闭", FeatureHealth.Disabled, "出站封堵: 已关闭");
             else if (settings.TunEnabled)
-                SetStatePair(lblOutboundState, null, "由 TUN 执行", FeatureHealth.Info);
+                SetStatePair(lblOutboundState, lblDashOutbound, "由 TUN 执行", FeatureHealth.Info, "出站封堵: 由 TUN 执行");
             else if (snapshot.OutboundRunning)
-                SetStatePair(lblOutboundState, null, "封堵运行中", FeatureHealth.Ok);
+                SetStatePair(lblOutboundState, lblDashOutbound, "封堵运行中", FeatureHealth.Ok, "出站封堵: 运行中");
             else if (hotspotRunning)
             {
-                SetStatePair(lblOutboundState, null, "未运行", FeatureHealth.Error);
+                SetStatePair(lblOutboundState, lblDashOutbound, "未运行", FeatureHealth.Error, "出站封堵: 未运行");
                 issues.Add("出站封堵已启用但未运行。");
             }
             else
-                SetStatePair(lblOutboundState, null, "待热点启动", FeatureHealth.Info);
+                SetStatePair(lblOutboundState, lblDashOutbound, "待热点启动", FeatureHealth.Info, "出站封堵: 待启动");
 
             if (!settings.MonitorEnabled || !settings.MonitorTtl)
-                SetStatePair(lblMonitorTtlState, lblDashMonitor, "已关闭", FeatureHealth.Disabled);
+                SetStatePair(lblMonitorTtlState, lblDashMonitorTtl, "已关闭", FeatureHealth.Disabled, "TTL 监控: 已关闭");
             else if (monitorRunning)
-                SetStatePair(lblMonitorTtlState, lblDashMonitor, "监控运行中", FeatureHealth.Ok);
+                SetStatePair(lblMonitorTtlState, lblDashMonitorTtl, "监控运行中", FeatureHealth.Ok, "TTL 监控: 运行中");
             else if (hotspotRunning)
             {
-                SetStatePair(lblMonitorTtlState, lblDashMonitor, "未运行", FeatureHealth.Error);
+                SetStatePair(lblMonitorTtlState, lblDashMonitorTtl, "未运行", FeatureHealth.Error, "TTL 监控: 未运行");
                 issues.Add("TTL 监控已启用但未运行。");
             }
             else
-                SetStatePair(lblMonitorTtlState, lblDashMonitor, "待热点启动", FeatureHealth.Info);
+                SetStatePair(lblMonitorTtlState, lblDashMonitorTtl, "待热点启动", FeatureHealth.Info, "TTL 监控: 待启动");
 
             if (!settings.MonitorEnabled || !settings.MonitorDns)
-                SetStatePair(lblMonitorDnsState, null, "已关闭", FeatureHealth.Disabled);
+                SetStatePair(lblMonitorDnsState, lblDashMonitorDns, "已关闭", FeatureHealth.Disabled, "DNS 监控: 已关闭");
             else if (dnsRunning)
-                SetStatePair(lblMonitorDnsState, null, "监控运行中", FeatureHealth.Ok);
+                SetStatePair(lblMonitorDnsState, lblDashMonitorDns, "监控运行中", FeatureHealth.Ok, "DNS 监控: 运行中");
             else if (hotspotRunning)
             {
-                SetStatePair(lblMonitorDnsState, null, "未运行", FeatureHealth.Error);
+                SetStatePair(lblMonitorDnsState, lblDashMonitorDns, "未运行", FeatureHealth.Error, "DNS 监控: 未运行");
                 issues.Add("DNS 监控已启用但未运行。");
             }
             else
-                SetStatePair(lblMonitorDnsState, null, "待热点启动", FeatureHealth.Info);
+                SetStatePair(lblMonitorDnsState, lblDashMonitorDns, "待热点启动", FeatureHealth.Info, "DNS 监控: 待启动");
         }
 
         private void SetStatePair(Label featureLabel, Label dashboardLabel, string text, FeatureHealth health)
@@ -1326,29 +1330,75 @@ namespace WifiHotspot
             if (dashboardLabel != null) SetState(dashboardLabel, text, health);
         }
 
+        // dashboardText 允许总览行显示“功能名: 状态”，修复“总览缺功能名”
+        private void SetStatePair(Label featureLabel, Label dashboardLabel, string text, FeatureHealth health, string dashboardText)
+        {
+            SetState(featureLabel, text, health);
+            if (dashboardLabel != null) SetState(dashboardLabel, dashboardText ?? text, health);
+        }
+
         private void SetState(Label label, string text, FeatureHealth health)
         {
             if (label == null) return;
             label.Text = text;
-            label.ForeColor = HealthColor(health);
+            Color fg, bg;
+            switch (health)
+            {
+                case FeatureHealth.Ok: fg = Theme.Ok; bg = Theme.OkSoft; break;
+                case FeatureHealth.Warning: fg = Theme.Warn; bg = Theme.WarnSoft; break;
+                case FeatureHealth.Error: fg = Theme.Err; bg = Theme.ErrSoft; break;
+                case FeatureHealth.Disabled: fg = Theme.Disabled; bg = Theme.DisabledSoft; break;
+                default: fg = Theme.Info; bg = Theme.InfoSoft; break;
+            }
+            label.ForeColor = fg;
+            var badge = label as BadgeLabel;
+            if (badge != null) badge.SetHealth(text, fg, bg);
         }
 
         private void SetMetric(Label label, string text, FeatureHealth health)
         {
             if (label == null) return;
             label.Text = text;
-            label.ForeColor = HealthColor(health);
-        }
-
-        private static Color HealthColor(FeatureHealth health)
-        {
             switch (health)
             {
-                case FeatureHealth.Ok: return Color.FromArgb(22, 101, 52);
-                case FeatureHealth.Warning: return Color.FromArgb(180, 83, 9);
-                case FeatureHealth.Error: return Color.FromArgb(153, 27, 27);
-                case FeatureHealth.Disabled: return Color.FromArgb(100, 116, 139);
-                default: return Color.FromArgb(37, 99, 235);
+                case FeatureHealth.Ok: label.ForeColor = Theme.Ok; break;
+                case FeatureHealth.Warning: label.ForeColor = Theme.Warn; break;
+                case FeatureHealth.Error: label.ForeColor = Theme.Err; break;
+                case FeatureHealth.Disabled: label.ForeColor = Theme.Disabled; break;
+                default: label.ForeColor = Theme.Info; break;
+            }
+        }
+
+        // 递归深色化：仅处理仍为系统默认色（黑）的控件，避免覆盖已设主题色。
+        private static void DarkenRecursive(Control c)
+        {
+            foreach (Control child in c.Controls)
+            {
+                if (child is Label lbl && lbl.ForeColor == SystemColors.ControlText)
+                    lbl.ForeColor = Theme.TextPrimary;
+                else if (child is ComboBox cb)
+                {
+                    if (cb.BackColor == SystemColors.Window) cb.BackColor = Theme.BgSunken;
+                    if (cb.ForeColor == SystemColors.WindowText) cb.ForeColor = Theme.TextPrimary;
+                    cb.FlatStyle = FlatStyle.Flat;
+                }
+                else if (child is TextBox tb)
+                {
+                    if (tb.BackColor == SystemColors.Window) tb.BackColor = Theme.BgSunken;
+                    if (tb.ForeColor == SystemColors.WindowText) tb.ForeColor = Theme.TextPrimary;
+                }
+                else if (child is CheckBox chk)
+                {
+                    if (chk.ForeColor == SystemColors.ControlText) chk.ForeColor = Theme.TextPrimary;
+                    if (chk.BackColor == SystemColors.Control) chk.BackColor = Color.Transparent;
+                    chk.FlatStyle = FlatStyle.Flat;
+                }
+                else if (child is NumericUpDown nu)
+                {
+                    if (nu.BackColor == SystemColors.Window) nu.BackColor = Theme.BgSunken;
+                    if (nu.ForeColor == SystemColors.WindowText) nu.ForeColor = Theme.TextPrimary;
+                }
+                DarkenRecursive(child);
             }
         }
 
@@ -1452,8 +1502,8 @@ namespace WifiHotspot
                     snapshot.OutboundRunning = OutboundGuard.IsRunning;
                     snapshot.Running = snapshot.Status == HotspotStatus.Running;
                     snapshot.ClearClients = !snapshot.Running;
-                    snapshot.Color = snapshot.Status == HotspotStatus.Running ? Color.Green
-                        : snapshot.Status == HotspotStatus.Stopped ? Color.DarkOrange : Color.Red;
+                    snapshot.Color = snapshot.Status == HotspotStatus.Running ? Theme.Ok
+                        : snapshot.Status == HotspotStatus.Stopped ? Theme.Warn : Theme.Err;
                     string failure = snapshot.Status == HotspotStatus.Running || snapshot.Status == HotspotStatus.Stopped
                         ? string.Empty : "\n状态检测失败，可尝试启动/停止";
                     string ssidLine = snapshot.Status == HotspotStatus.Running ? "\nSSID: " + ssid : string.Empty;
@@ -1470,7 +1520,7 @@ namespace WifiHotspot
                     snapshot.Detail = "状态检测失败，可尝试启动/停止";
                     snapshot.Support = "检测失败";
                     snapshot.Settings = new ProxySettings();
-                    snapshot.Color = Color.Red;
+                    snapshot.Color = Theme.Err;
                     snapshot.Text = "热点状态: " + snapshot.Detail;
                     snapshot.StartEnabled = true;
                     snapshot.StopEnabled = true;

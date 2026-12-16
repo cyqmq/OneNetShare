@@ -95,6 +95,8 @@
     <Compile Include="HotspotTiming.cs" />
     <Compile Include="TrafficMonitor.cs" />
     <Compile Include="DnsMonitor.cs" />
+    <Compile Include="Theme.cs" />
+    <Compile Include="RoundedCard.cs" />
     <Compile Include="ProxySettingsForm.cs">
       <SubType>Form</SubType>
     </Compile>
