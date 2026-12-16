@@ -331,6 +331,16 @@ GOOS=windows GOARCH=amd64 go build -o build/hotspot-proxy-win-x64.exe   ./cmd/ho
 - **扁平按钮**（`712791e` + `72a2241`）：`NewButton` 改扁平中性（白底 + 灰边 `(203,213,225)` + 深灰字 + hover），新增 `NewPrimaryButton`（蓝 `(37,99,235)` 强调）用于「保存并重启代理」「一键连通性测试」；`DiagnosisForm` 按钮同步扁平。主窗体已是卡片风，本次不触动。
 - 构建：x86/x64 均干净。
 
+### B.7.5 dev 分支：并发修复 + LICENSE + DPAPI + UI 简洁化（2026-12-16）
+
+> 用户要求把暂缓项挪到 `dev` 分支做，并简化 UI。`main` 保持在 `d3c3e4e`，全部改动在 `dev`。
+
+- **`tun.go` 并发修复**（`19964b8`）：`Run()` 每包 `go handlePacket`，同连接段并发处理 → 上游写乱序（破坏 HTTP 流）+ `tlsBuf`/`tlsInspected`/`ack` 竞态（`-race` 可复现）。加每连接 `connMu` 串行化下游→上游路径；`lastSeen` 改 `atomic.Int64` 供 `StartCleanup` 并发读。vet/build/test 全绿（本机无 cgo，`-race` 需实机回归）。
+- **根 LICENSE**（`fe18a0c`）：项目并入 Apache-2.0 代码（esurfing 源自 EchoPing07/Esurfing-go-webui），根目录统一 Apache-2.0（复制自 esurfing/LICENSE，含全文）。esurfing 子包已保留 LICENSE/NOTICE 归属与修改声明。
+- **DPAPI 存密码**（`8e5ebb4`）：GUI 保存时 `ProtectedData.Protect`（CurrentUser）加密密码写 `auth.password_dpapi`，明文 `password` 置空；GUI 加载优先解密回显。Go `configFromOptions` 读 `password_dpapi`，Windows 用 `CryptUnprotectData`（`dpapi_windows.go`，crypt32.dll），非 Windows 报错提示用明文（`dpapi_other.go`）。**跨语言互操作已验证**（C# Protect → Go decrypt 还原 UTF-8 原文，含中文）。明文 `password` 保留为兼容回退。
+- **UI 简洁化**（`3f61319`）：设置窗体从单滚动页（1390px）改 `TabControl` 5 页（代理/网络层/安全/监控/认证），每页白卡滚动；探针日志挪到认证 Tab 底部；未实现项合并进监控 Tab。字段名/事件不变，构建 x86/x64 干净。
+- **dev 分支流程**：`dev`=测试/开发，`main`=稳定发布；README「分支说明」段说明切换与合并流程。
+
 ### B.8 真实校园网验证指引（2026-12-16）
 
 > 本机无校园网，需在校园环境实测。**前提**：广东天翼校园网 + 有效账号 + 已用浏览器登录过一次（获取 Portal 环境）。
