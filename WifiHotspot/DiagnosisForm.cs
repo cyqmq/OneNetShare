@@ -67,7 +67,12 @@ namespace WifiHotspot
                 Text = caption,
                 AutoSize = true,
                 MinimumSize = new Size(120, 30),
-                UseVisualStyleBackColor = true
+                FlatStyle = FlatStyle.Flat,
+                FlatAppearance = { BorderSize = 1, BorderColor = Color.FromArgb(203, 213, 225), MouseOverBackColor = Color.FromArgb(241, 245, 249) },
+                BackColor = Color.White,
+                ForeColor = Color.FromArgb(51, 65, 85),
+                Cursor = Cursors.Hand,
+                UseVisualStyleBackColor = false
             };
         }
 
