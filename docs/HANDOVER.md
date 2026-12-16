@@ -309,6 +309,13 @@ GOOS=windows GOARCH=amd64 go build -o build/hotspot-proxy-win-x64.exe   ./cmd/ho
 - **已落地（`3a35ab0`）C# GUI**：`ProxySettingsForm` 新增「校园网自动认证」组——启用开关、协议插件下拉（esurfing）、用户名/密码（掩码）、绑定网卡、探测 URL、UA；`ProxyConfigManager` 增 `auth` 段读写（保留 check/retry/sessions/dns 不误清）。布局下移以容纳。x86/x64 构建通过。
 - **未做（按需）**：SMS 验证码流程、CDC 头解析、心跳 2 连败→重连+15s 复确认、心跳 interval clamp 1..3600 fallback 180、DPAPI 存密码。Lunagi `states.go` 非真状态机，不借。
 
+### B.7.2 独立认证测试 CLI（2026-12-16）
+
+- **`proxy/cmd/hotspot-auth-test`**（提交 `a6680be`）：不启动热点/代理，直接跑认证插件生命周期（检测→认证→心跳→会话恢复），把 `[auth:*]` 事件打到控制台。与 proxy 共用编译期插件注册表，行为与生产一致。
+- 用法：`hotspot-auth-test-win-x64.exe -username 学号 -password 密码`；或 `-config config.json` 读 auth 段（flag 覆盖 config）；`-once` 认证成功后退出、`-run-for` 时长后自动退出、`-list` 列插件；可选 `-detection-url/-bind-interface/-user-agent/-check-interval/-retry-interval`。
+- 产物：`proxy/build/hotspot-auth-test-win-x64.exe`（amd64）/ `-win-x86.exe`。vet 干净。
+- 用途：校园网 + 有效账号下单独验证认证链路，再接入整套 proxy。
+
 ### B.8 真实校园网验证指引（2026-12-16）
 
 > 本机无校园网，需在校园环境实测。**前提**：广东天翼校园网 + 有效账号 + 已用浏览器登录过一次（获取 Portal 环境）。
