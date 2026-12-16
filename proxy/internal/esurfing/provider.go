@@ -1,0 +1,147 @@
+package esurfing
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"hotspot-proxy/internal/auth"
+)
+
+// Provider is the auth framework plugin for the Guangdong Telecom Tianyi
+// campus CCTP client protocol. It wraps the ported protocol core (Client) and
+// drives detect→auth→keepalive→session-resume, emitting lifecycle events via
+// the framework Sink. It is registered into the framework from init().
+type Provider struct{}
+
+// Name implements auth.Provider.
+func (Provider) Name() string { return "esurfing" }
+
+// Description implements auth.Provider.
+func (Provider) Description() string { return "广东天翼 CCTP 客户端协议" }
+
+// Run implements auth.Provider: it blocks until ctx is canceled.
+func (Provider) Run(ctx context.Context, cfg auth.Config, sink auth.Sink) error {
+	ec, err := configFromOptions(cfg.Options)
+	if err != nil {
+		return fmt.Errorf("esurfing config: %w", err)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	c, err := NewClient(&ec, ctx, cancel)
+	if err != nil {
+		return fmt.Errorf("new esurfing client: %w", err)
+	}
+
+	c.OnStatusChange = func(status string) {
+		sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(), Message: "status=" + status})
+	}
+	c.OnAuthSuccess = func(userIP string) {
+		sink.Emit(auth.Event{Level: auth.LevelOK, Time: time.Now(), Message: fmt.Sprintf("认证成功 user_ip=%s", userIP)})
+		if cfg.SessionsDir != "" {
+			if err := SaveSession(cfg.SessionsDir, "main", sessionData(c, ec)); err != nil {
+				sink.Emit(auth.Event{Level: auth.LevelWarn, Time: time.Now(), Message: "保存会话失败: " + err.Error()})
+			}
+		}
+	}
+	c.OnHeartbeat = func(interval int) {
+		sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(), Message: fmt.Sprintf("心跳 interval=%ds", interval)})
+	}
+	c.OnBeforeAuth = func() {
+		sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(), Message: "开始认证"})
+	}
+	c.OnLog = func(level, msg string) {
+		switch level {
+		case "warn", "error", "ok":
+			sink.Emit(auth.Event{Level: level, Time: time.Now(), Message: msg})
+		}
+	}
+
+	// 尝试恢复上次会话（进程重启后免重认证）。
+	if cfg.SessionsDir != "" {
+		if sd, err := LoadSession(cfg.SessionsDir, "main"); err == nil {
+			sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(), Message: "发现上次会话，尝试恢复"})
+			if c.TryResume(sd) {
+				sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(), Message: "会话恢复成功"})
+			} else {
+				sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(), Message: "会话恢复失败，将重新认证"})
+			}
+		}
+	}
+
+	sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(),
+		Message: fmt.Sprintf("启动（username_set=%v bind=%q ua=%q）", ec.Username != "", ec.BindInterface, ec.UserAgent)})
+	c.Start() // 阻塞直到 ctx 取消
+	return nil
+}
+
+// sessionData builds the persistable session snapshot from a client.
+func sessionData(c *Client, cfg Config) *SessionData {
+	return &SessionData{
+		ClientID:      c.ClientID.String(),
+		Hostname:      c.Hostname,
+		Mac:           c.MacAddress,
+		UserIP:        c.UserIP,
+		AcIP:          c.AcIP,
+		AlgoID:        c.AlgoID,
+		Ticket:        c.Ticket,
+		KeepUrl:       c.KeepUrl,
+		TermUrl:       c.TermUrl,
+		IndexUrl:      c.IndexUrl,
+		UserAgent:     c.currentUA(),
+		RedirectUrl:   c.RedirectUrl,
+		BindInterface: cfg.BindInterface,
+		DnsAddress:    cfg.DnsAddress,
+	}
+}
+
+// configFromOptions converts framework options (from the `auth` config section)
+// into an esurfing.Config, validating the user agent.
+func configFromOptions(opts map[string]any) (Config, error) {
+	var c Config
+	c.Username = optString(opts, "username")
+	c.Password = optString(opts, "password")
+	c.BindInterface = optString(opts, "bind_interface")
+	c.DnsAddress = optString(opts, "dns_address")
+	c.UserAgent = optString(opts, "user_agent")
+	c.CheckInterval = optInt(opts, "check_interval")
+	c.RetryInterval = optInt(opts, "retry_interval")
+	if !validUserAgent(c.UserAgent) {
+		return Config{}, fmt.Errorf("invalid user_agent %q", c.UserAgent)
+	}
+	return c, nil
+}
+
+func optString(m map[string]any, k string) string {
+	if m == nil {
+		return ""
+	}
+	if v, ok := m[k]; ok && v != nil {
+		if s, ok := v.(string); ok {
+			return s
+		}
+	}
+	return ""
+}
+
+func optInt(m map[string]any, k string) int {
+	if m == nil {
+		return 0
+	}
+	if v, ok := m[k]; ok && v != nil {
+		switch n := v.(type) {
+		case float64:
+			return int(n)
+		case int:
+			return n
+		case int64:
+			return int(n)
+		}
+	}
+	return 0
+}
+
+func init() {
+	auth.Register(Provider{})
+}

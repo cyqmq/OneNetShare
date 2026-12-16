@@ -92,10 +92,12 @@ func (c OutboundGuardConfig) IsEnabled() bool {
 	return c.Enabled && (len(c.UDPPorts) > 0 || len(c.TCPPorts) > 0 || c.BlockBroadcast || c.BlockMulticast)
 }
 
-// AuthConfig 校园网自动认证（广东天翼 CCTP 客户端协议）配置。
+// AuthConfig 校园网自动认证（框架 + 插件：provider 选择协议插件）配置。
 // 启用后 hotspot-proxy 会作为常驻 worker 检测网络、认证并心跳保活。
+// provider 留空时默认 "esurfing"（广东天翼 CCTP 客户端协议）。
 type AuthConfig struct {
 	Enabled        bool   `json:"enabled"`
+	Provider       string `json:"provider,omitempty"`
 	Username       string `json:"username,omitempty"`
 	Password       string `json:"password,omitempty"`
 	BindInterface  string `json:"bind_interface,omitempty"`
@@ -466,6 +468,7 @@ func DefaultJSON() string {
   "log": {"level": "info", "file": ""},
   "auth": {
     "enabled": false,
+    "provider": "esurfing",
     "username": "",
     "password": "",
     "bind_interface": "",

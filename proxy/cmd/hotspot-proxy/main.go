@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -16,9 +17,11 @@ import (
 	"syscall"
 	"time"
 
+	"hotspot-proxy/internal/auth"
 	"hotspot-proxy/internal/config"
 	"hotspot-proxy/internal/deviceforge"
-	"hotspot-proxy/internal/esurfing"
+	// 认证协议插件：blank import 触发其 init() 向 auth 注册表注册 provider。
+	_ "hotspot-proxy/internal/esurfing"
 	"hotspot-proxy/internal/headers"
 	"hotspot-proxy/internal/monitor"
 	"hotspot-proxy/internal/outboundguard"
@@ -31,6 +34,13 @@ import (
 var processStartedAt = time.Now()
 var configReloads atomic.Uint64
 var lastConfigReload atomic.Int64
+
+// logSink 把 auth 框架事件路由到主日志（[auth:<level>] 前缀）。
+type logSink struct{ logger *log.Logger }
+
+func (s logSink) Emit(e auth.Event) {
+	s.logger.Printf("[auth:%s] %s", e.Level, e.Message)
+}
 
 func main() {
 	showVersion := flag.Bool("version", false, "显示版本")
@@ -106,8 +116,9 @@ func main() {
 
 	cfg := loader.Get()
 
-	// 校园网自动认证（可选，广东天翼 CCTP 客户端协议）：启用后保持宿主校园网会话在线，
-	// 掉线/被踢自动重认证。与共享检测层（DeviceForge/Portal 封堵）相互独立。
+	// 校园网自动认证（框架 + 插件）：启用后保持宿主校园网会话在线，掉线/被踢自动重认证。
+	// provider 由 cfg.Auth.Provider 选择（默认 "esurfing"）；与共享检测层
+	// （DeviceForge/Portal 封堵）相互独立。
 	if cfg.Auth.Enabled && cfg.Auth.Username != "" && cfg.Auth.Password != "" {
 		authCtx, authCancel := context.WithCancel(context.Background())
 		defer authCancel()
@@ -115,15 +126,15 @@ func main() {
 		if sessionsDir == "" {
 			sessionsDir = filepath.Join(filepath.Dir(path), "esurfing_sessions")
 		}
-		authWorker := esurfing.NewWorker(esurfing.Config{
-			Username:       cfg.Auth.Username,
-			Password:       cfg.Auth.Password,
-			BindInterface:  cfg.Auth.BindInterface,
-			DnsAddress:     cfg.Auth.DnsAddress,
-			UserAgent:      cfg.Auth.UserAgent,
-			CheckInterval:  cfg.Auth.CheckInterval,
-			RetryInterval:  cfg.Auth.RetryInterval,
-		}, logger, sessionsDir)
+		// 把 auth 配置段（含 json 标签）透传给 provider 作为插件专属选项。
+		authRaw, _ := json.Marshal(cfg.Auth)
+		var authOpts map[string]any
+		_ = json.Unmarshal(authRaw, &authOpts)
+		authWorker := auth.NewWorker(auth.Config{
+			Provider:    cfg.Auth.Provider,
+			SessionsDir: sessionsDir,
+			Options:     authOpts,
+		}, logSink{logger})
 		go func() {
 			if err := authWorker.Run(authCtx); err != nil {
 				logger.Printf("[auth] worker 退出: %v", err)
@@ -323,8 +334,8 @@ func startStatusServer(loader *config.Loader, logger *log.Logger, stop func(), t
 		}
 		fmt.Fprintf(w, "mode=%s enabled=%v profile=%s ua_preset=%s user_agent_override=%s rules=%d tun=%v\n",
 			cfg.Mode, cfg.Enabled, cfg.DefaultProfile, cfg.UAPreset, cfg.UserAgentOverride, len(cfg.Rules), cfg.TUN.Enabled)
-		fmt.Fprintf(w, "auth_enabled=%v username_set=%v bind=%q ua=%q check_ms=%d retry_ms=%d sessions=%q\n",
-			cfg.Auth.Enabled, cfg.Auth.Username != "", cfg.Auth.BindInterface, cfg.Auth.UserAgent,
+		fmt.Fprintf(w, "auth_enabled=%v provider=%q providers=%v username_set=%v bind=%q ua=%q check_ms=%d retry_ms=%d sessions=%q\n",
+			cfg.Auth.Enabled, cfg.Auth.Provider, auth.Names(), cfg.Auth.Username != "", cfg.Auth.BindInterface, cfg.Auth.UserAgent,
 			cfg.Auth.CheckInterval, cfg.Auth.RetryInterval, cfg.Auth.SessionsDir)
 		fmt.Fprintf(w, "deviceforge=%v target=%s udp=%v dns=%v ntp=%v mdns=%v dhcp=%v captive=%v/%s headers=%v\n",
 			cfg.DeviceForge.Enabled, cfg.DeviceForge.TargetOS, cfg.DeviceForge.UDP.Enabled,

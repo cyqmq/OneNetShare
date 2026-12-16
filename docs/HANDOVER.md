@@ -274,8 +274,9 @@ GOOS=windows GOARCH=amd64 go build -o build/hotspot-proxy-win-x64.exe   ./cmd/ho
 - [x] 用 Go 1.26 交叉编译验证 `proxy` 全部目标（bump 后）
 - [x] 移植 `internal/esurfing` 包并接线 auth worker
 - [x] 保留 Apache-2.0 声明（LICENSE + NOTICE + doc.go）
+- [x] 重构自动认证为框架 + 插件（`internal/auth` + `esurfing` 插件，见 B.7）
 - [ ] 为 OneNetShare 定 LICENSE（并入 Apache-2.0 代码后建议统一）
-- [ ] 在真实校园网 + 有效账号下验证自动认证（本机无校园网）
+- [ ] 在真实校园网 + 有效账号下验证自动认证（见 B.8 指引；本机无校园网）
 - [ ] C# 侧增加 auth 配置 UI（可选，目前走 config.json）
 
 ### B.6 移植实施结果（2026-12-16）
@@ -288,3 +289,47 @@ GOOS=windows GOARCH=amd64 go build -o build/hotspot-proxy-win-x64.exe   ./cmd/ho
   - 交叉编译 8 目标（OpenWrt x86/x64/armv5/armv7/arm64/mipsle + Win x86/x64）✅。
   - 冒烟：auth 关闭 `/status` 正常（`auth_enabled=false`）；auth 启用（占位凭据）worker 启动并 `[auth] status=online`，代理不崩。
 - **许可**：来源 `EchoPing07/Esurfing-go-webui`（Apache-2.0，2026-09 起永久停维护）；已保留 LICENSE + NOTICE + doc.go 归属，改动文件标注。
+
+### B.7 框架 + 插件重构（2026-12-16，按用户「框架+插件」想法）
+
+- **目标**：把自动认证从「单一 esurfing 硬编码」重构为**可插拔认证框架**，使后续能挂其他协议/省份的认证插件（增量演进，而非每加一个协议就改核心）。
+- **框架 `proxy/internal/auth/`**：`Provider` 接口（`Name`/`Description`/`Run`）+ 注册表（`Register`/`Get`/`Names`/`Resolve`）+ `Worker`（按 `auth.provider` 解析并运行）+ `Event`/`Sink`（provider → 宿主事件通道）。默认 provider 为 `esurfing`。
+- **插件 `proxy/internal/esurfing/`**：实现 `auth.Provider`，`init()` 注册；`Run` 驱动既有 Client 流程（检测→认证→心跳→会话恢复），事件经 `Sink` 上抛。原 `worker.go` 移除，逻辑移入 `provider.go`。
+- **插件机制**：**编译期注册**（`init()` 注册到注册表，非 Go `.so`），保证 Windows/OpenWrt 交叉编译不受影响；main.go 用 **blank import** `_ "hotspot-proxy/internal/esurfing"` 触发注册。若某 provider 未注册，`Resolve` 返回 `unknown auth provider`（可用列表在错误中）。
+- **config**：`auth` 增加 `provider`（默认 `esurfing`）；框架把 `auth` 段 JSON 透传给 provider 的 `Options`（`map[string]any`），provider 自行解析（`configFromOptions`）。
+- **`/status`**：`auth_*` 行增加 `provider` 与 `providers=[esurfing]`。
+- **验证**：`go vet ./...` ✅、`go test ./...` ✅（新增 `internal/auth` 4 测试 + `internal/esurfing` provider 4 测试）、交叉编译 8 目标 ✅；冒烟 `providers=[esurfing]`、`[auth:info] 启动/status=online` 事件经 Sink 上抛。
+- **Lunagi 参考**（`moonkagariqaq/Lunagi`，Go+WPF，2026-12-14）：认证核心基于 `xxmod/EsurfingGo`(MIT)，比 esurfing-go-webui 更完整（states 状态机、connectivity/portal 探测、Windows 网卡绑定、DPAPI 凭据、Windows 服务、故障恢复/重定向保护）。**可借鉴点**（未实施）：`network/connectivity.go` 门户探测与物理网卡绑定、states 状态机、DPAPI 存密码、`httptest` mock 门户做离线 e2e 测试。其发布因 Defender 误报暂停，且新 C# 核心未过真实认证验收。
+
+### B.8 真实校园网验证指引（2026-12-16）
+
+> 本机无校园网，需在校园环境实测。**前提**：广东天翼校园网 + 有效账号 + 已用浏览器登录过一次（获取 Portal 环境）。
+
+**步骤**：
+1. 生成配置（`auth.enabled=true`、填 `username`/`password`、`provider=esurfing`）：
+   ```json
+   "auth": {
+     "enabled": true, "provider": "esurfing",
+     "username": "你的账号", "password": "你的密码",
+     "check_interval": 10000, "retry_interval": 10000,
+     "user_agent": "auto", "sessions_dir": ""
+   }
+   ```
+2. 运行：`hotspot-proxy.exe -config config.json`（需管理员权限）。日志出现 `[auth:info]` 事件序列。
+3. **判读**（成功链路）：
+   - `[auth:info] 启动（username_set=true ...）`
+   - `[auth:ok] 认证成功 user_ip=<校园网 IP>`（核心确认）
+   - `[auth:info] 心跳 interval=N s`（每 N 秒一次，保活正常）
+   - 断网/被踢后自动重认证（`[auth:warn]`/`[auth:error]` 后重来）。
+4. **失败判读**：
+   - `unknown auth provider`：provider 未注册（正常不会，除非编译去插件）。
+   - `Error-Code 3`：UA 被准入闸拒 → 改 `user_agent` 试 `2089`/`2093`/`1003`。
+   - `Error-Code 1`：ZSM 握手被拒 → 重试；持续则学校/运营商协议已变，需更新核心。
+   - 反复 `status=offline`：账号失效/欠费/短信验证码流程（本项目不支持短信）。
+5. **会话恢复**：认证成功后 `esurfing_sessions/` 落盘；重启 hotspot-proxy 应见 `会话恢复成功`（免重认证）。
+6. **回滚**：删除 `esurfing_sessions/` 并 `auth.enabled=false` 即回到纯共享检测模式。
+
+**注意**：
+- 认证与共享检测相互独立；开启认证不影响 DeviceForge/Portal 封堵，但认证动作更易被运营商指纹/踢线（B.3）。
+- 协议升级需持续跟进（上游 esurfing-go-webui 已停维护）；Lunagi/EsurfingGo 核心可作升级参考。
+- 密码明文存于 config.json（本项目现状）；如需加密可借鉴 Lunagi 的 DPAPI（Windows）。
