@@ -404,7 +404,7 @@ func (c *Client) SendHeartbeat() error {
 }
 
 // Logout 在客户端停止时向服务器发送下线请求，清理服务器侧会话。
-// 由 Start 的 defer 调用；此时 ctx 通常已取消，故使用带独立超时的 PostXMLWithTimeout
+// 由 Start 的 defer 调用；此时 ctx 通常已取消，故使用带独立超时的 sendTerm
 // （它内部创建临时 context，不受 c.Ctx 取消影响）。
 // 仅在本次曾认证成功（authed）时发送，避免对未认证 client 发无意义请求。
 func (c *Client) Logout() {
@@ -419,11 +419,33 @@ func (c *Client) Logout() {
 		c.logf("warn", "logout: build state xml failed: %v", err)
 		return
 	}
-	if _, err := c.PostXMLWithTimeout(c.TermUrl, stateXML); err != nil {
+	if err := c.sendTerm(c.TermUrl, stateXML); err != nil {
 		c.logf("warn", "logout: send term failed: %v", err)
 		return
 	}
 	c.logln("info", "log out request sent")
+}
+
+// sendTerm 发送下线请求（3 秒独立超时）并容忍响应不可读：term 是退出时的
+// 尽力而为清理，请求一经发出，服务端即处理下线；响应体未必是合法加密负载
+// （空体 / 非块对齐 / 网关错误页），此时解密失败不应把“已请求下线”误报为
+// 发送失败（实测部分门户 term 响应不可解析，见 docs/08 实测记录）。仅当
+// 加密或构造请求本身失败才向上返回错误。
+func (c *Client) sendTerm(url string, data []byte) error {
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(time.Second*3))
+	defer cancel()
+	encXML, err := c.cipher.Encrypt(data)
+	if err != nil {
+		return err
+	}
+	req, err := c.NewPostRequestWithCustomCtx(ctx, url, encXML)
+	if err != nil {
+		return err
+	}
+	if _, err := c.executeEncryptedPost(req, url); err != nil {
+		c.logf("debug", "term response unreadable (best-effort logout): %v", err)
+	}
+	return nil
 }
 
 // probeGet 单次 DNS 无关 GET 探测（独立短超时，不占用 c.Ctx 的生命周期控制）。
