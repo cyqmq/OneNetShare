@@ -7,6 +7,20 @@
 - 透明代理 + DeviceForge → 详见 [`proxy/README.md`](proxy/README.md)
 - 当前默认：校园网识别验证模式。代理与只读监控开启；DeviceForge、Header 规则、Captive 处置、IPv6/Portal/出站封堵、TTL/IPID/TCP 归一化与 TUN 默认关闭，验证后再手动开启防护。
 
+## 分支说明
+
+- **`main`**：稳定发布分支。通过测试的提交在此发布（GitHub Release 从 `main` 打 tag）。
+- **`dev`**：测试/开发分支。**未实测、未验证的改动先提交到 `dev`**，在真实环境（如校园网）验证通过后再合并回 `main`。
+
+```mermaid
+flowchart LR
+    DEV["dev（测试 / 开发）"] -->|"验证通过"| MAIN["main（稳定发布）"]
+    MAIN -->|"打 tag + Release"| REL["GitHub Release"]
+```
+
+- 切换分支：`git checkout dev`（测试） / `git checkout main`（发布）。
+- 实测流程：`dev` 上改完 → 构建测试 → 真实环境验证 → `git checkout main && git merge dev` → 打 tag 发 Release。
+
 ## Windows 与 OpenWrt / iStoreOS 功能差异
 
 | 能力 | Windows x86 | OpenWrt / iStoreOS |
