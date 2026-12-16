@@ -60,6 +60,13 @@ foreach ($p in @("x64","x86")) {
     if ($LASTEXITCODE -ne 0) { throw "msbuild $p failed" }
 }
 
+# --- 3b. 构建 WPF 预览（x64/x86）---
+foreach ($p in @("x64","x86")) {
+    Write-Host "== msbuild wpf $p =="
+    & $msbuild (Join-Path $repo "WpfHotspot\WpfHotspot.csproj") "/p:Configuration=Release" "/p:Platform=$p" "/nologo" "/v:minimal" | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "msbuild wpf $p failed" }
+}
+
 # --- 4. 组装 staging（复制模板，覆盖新二进制）---
 $archMap = @{
     "x64" = @{ go = "amd64"; dir = "x64" }
@@ -75,6 +82,10 @@ foreach ($arch in @("x64","x86")) {
     # GUI（模板 x64/x86 bin 路径）
     Copy-Item (Join-Path $repo "WifiHotspot\bin\$arch\Release\WifiHotspot.exe") (Join-Path $stage "WifiHotspot.exe") -Force
     Copy-Item (Join-Path $repo "WifiHotspot\bin\$arch\Release\WifiHotspot.exe.config") (Join-Path $stage "WifiHotspot.exe.config") -Force
+    # WPF 预览（附加 exe + MaterialDesign 依赖 dll）
+    Copy-Item (Join-Path $repo "WpfHotspot\bin\$arch\Release\WpfHotspot.exe") (Join-Path $stage "WpfHotspot.exe") -Force
+    Copy-Item (Join-Path $repo "WpfHotspot\bin\$arch\Release\MaterialDesignThemes.Wpf.dll") (Join-Path $stage "MaterialDesignThemes.Wpf.dll") -Force
+    Copy-Item (Join-Path $repo "WpfHotspot\bin\$arch\Release\MaterialDesignColors.dll") (Join-Path $stage "MaterialDesignColors.dll") -Force
     Write-Host "== staged $arch =="
 }
 
@@ -94,6 +105,7 @@ $defaultNotes = @"
 - 分支：dev（$sha），Windows x86/x64 测试包（proxy + GUI + auth-test + wintun/WinDivert）。
 - 用途：**校园网自动认证 / 代理功能实测**，非稳定发布。
 - 变更：见 [HANDOVER](docs/HANDOVER.md) B.7.x 与本仓库提交历史。
+- **WPF 预览**：包内含 `WpfHotspot.exe`（MaterialDesign 深色冷青主题骨架，非正式 GUI）。运行查看效果，确认后再迁移功能；正式功能仍用 `WifiHotspot.exe`。
 "@
 if ([string]::IsNullOrWhiteSpace($Notes)) { $Notes = $defaultNotes }
 Set-Content -Path $notesPath -Value $Notes -Encoding UTF8
