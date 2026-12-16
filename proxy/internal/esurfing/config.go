@@ -14,6 +14,10 @@ type Config struct {
 	BindInterface string `json:"bind_interface"`
 	DnsAddress    string `json:"dns_address"`
 
+	// DetectionURL 覆盖门户探测 URL（默认 connect.rom.miui.com/generate_204）。
+	// 不同学校/运营商的 captive 重定向入口不同；真实校园网测试或特殊环境可在此指定。
+	DetectionURL string `json:"detection_url"`
+
 	// UserAgent 认证 UA（docs/08 §3）：空或 "auto" → 自动回退链 [2104→2089→2093]；
 	// 任意其他值（预设或手输）→ 单元素链不做回退。旧配置文件无此字段 → 零值 → auto，向后兼容
 	UserAgent string `json:"user_agent"`

@@ -334,9 +334,9 @@ func startStatusServer(loader *config.Loader, logger *log.Logger, stop func(), t
 		}
 		fmt.Fprintf(w, "mode=%s enabled=%v profile=%s ua_preset=%s user_agent_override=%s rules=%d tun=%v\n",
 			cfg.Mode, cfg.Enabled, cfg.DefaultProfile, cfg.UAPreset, cfg.UserAgentOverride, len(cfg.Rules), cfg.TUN.Enabled)
-		fmt.Fprintf(w, "auth_enabled=%v provider=%q providers=%v username_set=%v bind=%q ua=%q check_ms=%d retry_ms=%d sessions=%q\n",
+		fmt.Fprintf(w, "auth_enabled=%v provider=%q providers=%v username_set=%v bind=%q ua=%q check_ms=%d retry_ms=%d sessions=%q detect_url=%q\n",
 			cfg.Auth.Enabled, cfg.Auth.Provider, auth.Names(), cfg.Auth.Username != "", cfg.Auth.BindInterface, cfg.Auth.UserAgent,
-			cfg.Auth.CheckInterval, cfg.Auth.RetryInterval, cfg.Auth.SessionsDir)
+			cfg.Auth.CheckInterval, cfg.Auth.RetryInterval, cfg.Auth.SessionsDir, cfg.Auth.DetectionURL)
 		fmt.Fprintf(w, "deviceforge=%v target=%s udp=%v dns=%v ntp=%v mdns=%v dhcp=%v captive=%v/%s headers=%v\n",
 			cfg.DeviceForge.Enabled, cfg.DeviceForge.TargetOS, cfg.DeviceForge.UDP.Enabled,
 			cfg.DeviceForge.DNS.Enabled, cfg.DeviceForge.NTP.Enabled,

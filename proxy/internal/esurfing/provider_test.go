@@ -17,6 +17,7 @@ func TestConfigFromOptions(t *testing.T) {
 		"password":       "pass",
 		"bind_interface": "eth0",
 		"dns_address":    "1.1.1.1",
+		"detection_url":  "http://portal.test/generate_204",
 		"user_agent":     "auto",
 		"check_interval": float64(10000),
 		"retry_interval": float64(20000),
@@ -27,6 +28,9 @@ func TestConfigFromOptions(t *testing.T) {
 	}
 	if c.Username != "user" || c.Password != "pass" || c.BindInterface != "eth0" || c.DnsAddress != "1.1.1.1" {
 		t.Fatalf("string fields not parsed: %+v", c)
+	}
+	if c.DetectionURL != "http://portal.test/generate_204" {
+		t.Fatalf("detection_url not parsed: %q", c.DetectionURL)
 	}
 	if c.CheckInterval != 10000 || c.RetryInterval != 20000 {
 		t.Fatalf("int fields not parsed: %+v", c)

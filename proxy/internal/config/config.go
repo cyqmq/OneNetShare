@@ -102,6 +102,7 @@ type AuthConfig struct {
 	Password       string `json:"password,omitempty"`
 	BindInterface  string `json:"bind_interface,omitempty"`
 	DnsAddress     string `json:"dns_address,omitempty"`
+	DetectionURL   string `json:"detection_url,omitempty"`
 	UserAgent      string `json:"user_agent,omitempty"`
 	CheckInterval  int    `json:"check_interval,omitempty"`
 	RetryInterval  int    `json:"retry_interval,omitempty"`
@@ -473,6 +474,7 @@ func DefaultJSON() string {
     "password": "",
     "bind_interface": "",
     "dns_address": "",
+    "detection_url": "",
     "user_agent": "auto",
     "check_interval": 10000,
     "retry_interval": 10000,

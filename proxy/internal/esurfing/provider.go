@@ -104,6 +104,7 @@ func configFromOptions(opts map[string]any) (Config, error) {
 	c.Password = optString(opts, "password")
 	c.BindInterface = optString(opts, "bind_interface")
 	c.DnsAddress = optString(opts, "dns_address")
+	c.DetectionURL = optString(opts, "detection_url")
 	c.UserAgent = optString(opts, "user_agent")
 	c.CheckInterval = optInt(opts, "check_interval")
 	c.RetryInterval = optInt(opts, "retry_interval")

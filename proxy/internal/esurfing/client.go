@@ -460,7 +460,11 @@ func (c *Client) probeWithoutDNS() (*http.Response, error) {
 //     不计失败（否则纯 DNS 抖动会触发无意义的重认证循环）；
 //   - 全部超时/失败 → 真黑洞，返回错误交由调用方计数。
 func (c *Client) CheckNetwork() error {
-	request, err := c.NewGetRequest(checkURL)
+	url := checkURL
+	if c.Config != nil && c.Config.DetectionURL != "" {
+		url = c.Config.DetectionURL
+	}
+	request, err := c.NewGetRequest(url)
 	if err != nil {
 		return err
 	}
