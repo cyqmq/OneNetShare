@@ -20,6 +20,11 @@ flowchart LR
 
 - 切换分支：`git checkout dev`（测试） / `git checkout main`（发布）。
 - 实测流程：`dev` 上改完 → 构建测试 → 真实环境验证 → `git checkout main && git merge dev` → 打 tag 发 Release。
+- **dev 每次更新发测试 Release**（Windows x86/x64，pre-release）：在仓库根执行
+  ```
+  powershell -ExecutionPolicy Bypass -File scripts\release-dev.ps1
+  ```
+  自动：构建 Go（proxy + auth-test）+ C# GUI → 从 `release-v111` 模板组装（wintun/WinDivert/config）→ 打 `dev-<时间>-<sha>` tag → 创建 GitHub pre-release → 上传 zip/RELEASE_NOTES/SHA256SUMS。需 token 于 `%USERPROFILE%\Documents\token.txt`。可加 `-Tag 自定义` / `-Notes "说明"`。
 
 ## Windows 与 OpenWrt / iStoreOS 功能差异
 
