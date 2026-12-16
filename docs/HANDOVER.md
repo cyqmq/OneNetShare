@@ -301,6 +301,14 @@ GOOS=windows GOARCH=amd64 go build -o build/hotspot-proxy-win-x64.exe   ./cmd/ho
 - **验证**：`go vet ./...` ✅、`go test ./...` ✅（新增 `internal/auth` 4 测试 + `internal/esurfing` provider 4 测试）、交叉编译 8 目标 ✅；冒烟 `providers=[esurfing]`、`[auth:info] 启动/status=online` 事件经 Sink 上抛。
 - **Lunagi 参考**（`moonkagariqaq/Lunagi`，Go+WPF，2026-12-14）：认证核心基于 `xxmod/EsurfingGo`(MIT)，比 esurfing-go-webui 更完整（states 状态机、connectivity/portal 探测、Windows 网卡绑定、DPAPI 凭据、Windows 服务、故障恢复/重定向保护）。**可借鉴点**（未实施）：`network/connectivity.go` 门户探测与物理网卡绑定、states 状态机、DPAPI 存密码、`httptest` mock 门户做离线 e2e 测试。其发布因 Defender 误报暂停，且新 C# 核心未过真实认证验收。
 
+### B.7.1 Lunagi 借鉴落地（2026-12-16）+ GUI 认证设置
+
+- **已落地（`5e32d19`）**：
+  - `internal/esurfing/utils_windows.go`：**Windows 物理网卡绑定**——`IP_UNICAST_IF`（socket 选项 0x1F=31，接口索引网络字节序），即 Linux `SO_BINDTODEVICE` 的 Windows 等价物。修复多 WAN / Wintun TUN 下仅绑源 IP 选错出接口导致的探测/心跳黑洞。移植自 Lunagi `iface_windows.go`。
+  - `auth.detection_url`（`Config.DetectionURL`）：**门户探测 URL 可配置**（默认 `connect.rom.miui.com/generate_204`）。不同学校/运营商 captive 重定向入口不同，真实校园网测试需要。`/status` 报 `detect_url`。
+- **已落地（`3a35ab0`）C# GUI**：`ProxySettingsForm` 新增「校园网自动认证」组——启用开关、协议插件下拉（esurfing）、用户名/密码（掩码）、绑定网卡、探测 URL、UA；`ProxyConfigManager` 增 `auth` 段读写（保留 check/retry/sessions/dns 不误清）。布局下移以容纳。x86/x64 构建通过。
+- **未做（按需）**：SMS 验证码流程、CDC 头解析、心跳 2 连败→重连+15s 复确认、心跳 interval clamp 1..3600 fallback 180、DPAPI 存密码。Lunagi `states.go` 非真状态机，不借。
+
 ### B.8 真实校园网验证指引（2026-12-16）
 
 > 本机无校园网，需在校园环境实测。**前提**：广东天翼校园网 + 有效账号 + 已用浏览器登录过一次（获取 Portal 环境）。
