@@ -1,4 +1,4 @@
-# release-dev.ps1 — 本地构建并发布 dev 分支的 Windows 测试 Release（pre-release）
+﻿# release-dev.ps1 — 本地构建并发布 dev 分支的 Windows 测试 Release（pre-release）
 #
 # 用法（在仓库根目录、dev 分支上）：
 #   powershell -ExecutionPolicy Bypass -File scripts\release-dev.ps1
@@ -21,7 +21,7 @@ $tokenFile = Join-Path $HOME "Documents\token.txt"
 $template = "C:\Users\Administrator\release-v111"
 $outDir = Join-Path $env:TEMP ("release-dev-" + [DateTime]::Now.ToString("yyyyMMdd-HHmmss"))
 $token = (Get-Content $tokenFile -Raw).Trim()
-$env:Path = "C:\go126\bin;$env:Path"
+$env:Path = "C:\go126\bin;C:\Program Files\Git\cmd;$env:Path"
 
 # --- 0. 前置检查 ---
 if (-not (Test-Path $tokenFile)) { throw "token file not found: $tokenFile" }
@@ -45,9 +45,9 @@ foreach ($t in @(@{a="amd64";s="x64"}, @{a="386";s="x86"})) {
     $env:GOOS = "windows"; $env:GOARCH = $t.a
     Remove-Item Env:GOARM -ErrorAction SilentlyContinue
     Write-Host "== build proxy $($t.s) =="
-    & go build -o (Join-Path $goBuildDir "hotspot-proxy-win-$($t.s).exe") (Join-Path $proxy "cmd\hotspot-proxy")
+    & go -C $proxy build -o (Join-Path $goBuildDir "hotspot-proxy-win-$($t.s).exe") "./cmd/hotspot-proxy"
     if ($LASTEXITCODE -ne 0) { throw "go build proxy $($t.s) failed" }
-    & go build -o (Join-Path $goBuildDir "hotspot-auth-test-win-$($t.s).exe") (Join-Path $proxy "cmd\hotspot-auth-test")
+    & go -C $proxy build -o (Join-Path $goBuildDir "hotspot-auth-test-win-$($t.s).exe") "./cmd/hotspot-auth-test"
     if ($LASTEXITCODE -ne 0) { throw "go build auth-test $($t.s) failed" }
 }
 Remove-Item Env:GOOS,Env:GOARCH -ErrorAction SilentlyContinue
@@ -125,12 +125,24 @@ $body = @{
     body = $Notes
     prerelease = $true
 } | ConvertTo-Json
-$rel = curl.exe -sS -X POST "https://api.github.com/repos/cyqmq/OneNetShare/releases" `
+$bodyFile = Join-Path $outDir "release-body.json"
+[IO.File]::WriteAllText($bodyFile, $body, (New-Object Text.UTF8Encoding($false)))
+$relRaw = curl.exe -sS -X POST "https://api.github.com/repos/cyqmq/OneNetShare/releases" `
     -H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json" `
     -H "User-Agent: OneNetShare-release" -H "Content-Type: application/json" `
-    --data-binary $body | ConvertFrom-Json
-if (-not $rel.id) { throw "release create failed: $($rel | ConvertTo-Json)" }
-$relId = $rel.id
+    --data-binary "@$bodyFile"
+if ($LASTEXITCODE -ne 0) { throw "release create curl failed: $relRaw" }
+$relId = 0
+if ($relRaw -match '"id":\s*(\d+)') { $relId = [int]$Matches[1] }
+if ($relId -eq 0) {
+    # tag 已存在 release（重跑）：获取现有 release
+    Write-Host "  release create returned existing/error, fetching by tag..."
+    $existRaw = curl.exe -sS "https://api.github.com/repos/cyqmq/OneNetShare/releases/tags/$Tag" `
+        -H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json" `
+        -H "User-Agent: OneNetShare-release"
+    if ($existRaw -match '"id":\s*(\d+)') { $relId = [int]$Matches[1] }
+}
+if ($relId -eq 0) { throw "release create failed: $relRaw" }
 Write-Host "== release id=$relId =="
 
 $base = "https://uploads.github.com/repos/cyqmq/OneNetShare/releases/$relId/assets"
@@ -143,9 +155,8 @@ foreach ($f in $files) {
         -H "User-Agent: OneNetShare-release" -H "Content-Type: $ct" `
         --data-binary "@$f"
     if ($LASTEXITCODE -ne 0 -or -not $resp) { throw "upload $name failed" }
-    $j = $resp | ConvertFrom-Json
-    if (-not $j.id) { throw "upload $name rejected: $resp" }
-    Write-Host "  OK id=$($j.id)"
+    if ($resp -notmatch '"id":\s*(\d+)') { throw "upload $name rejected: $resp" }
+    Write-Host "  OK id=$($Matches[1])"
 }
 
 Write-Host ""
