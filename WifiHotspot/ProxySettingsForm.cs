@@ -97,30 +97,31 @@ namespace WifiHotspot
             ShowInTaskbar = false;
             ClientSize = new Size(680, 830);
             Font = new Font("Microsoft YaHei", 9F, FontStyle.Regular, GraphicsUnit.Point, 134);
+            BackColor = Color.FromArgb(245, 247, 251);
 
-            var content = new Panel { Dock = DockStyle.Fill, AutoScroll = true, AutoScrollMinSize = new Size(0, 1390) };
+            var content = new Panel { Dock = DockStyle.Fill, AutoScroll = true, AutoScrollMinSize = new Size(0, 1390), BackColor = Color.FromArgb(245, 247, 251) };
             content.SuspendLayout();
-            var implemented = new GroupBox { Text = "已实现功能", Location = new Point(12, 12), Size = new Size(640, 585) };
-            var authGroup = new GroupBox { Text = "校园网自动认证（框架 + 插件）", Location = new Point(12, 600), Size = new Size(640, 170) };
-            chkAuthEnabled = NewCheck("启用校园网自动认证", settings.AuthEnabled, 15, 28);
-            var lblAuthProvider = new Label { Location = new Point(330, 31), AutoSize = true, Text = "协议插件:" };
-            cmbAuthProvider = new ComboBox { Location = new Point(395, 28), Size = new Size(120, 23), DropDownStyle = ComboBoxStyle.DropDownList };
+            var implemented = new GroupBox { Text = "已实现功能", Location = new Point(12, 12), Size = new Size(640, 585), BackColor = Color.White };
+            var authGroup = new GroupBox { Text = "校园网自动认证（框架 + 插件）", Location = new Point(12, 600), Size = new Size(640, 170), BackColor = Color.White };
+            chkAuthEnabled = NewCheck("启用校园网自动认证", settings.AuthEnabled, 15, 26);
+            var lblAuthProvider = new Label { Location = new Point(310, 29), AutoSize = true, Text = "协议插件:" };
+            cmbAuthProvider = new ComboBox { Location = new Point(375, 26), Size = new Size(130, 23), DropDownStyle = ComboBoxStyle.DropDownList };
             foreach (string p in new[] { "esurfing" }) cmbAuthProvider.Items.Add(p);
             if (!cmbAuthProvider.Items.Contains(settings.AuthProvider)) cmbAuthProvider.Items.Add(settings.AuthProvider);
             cmbAuthProvider.SelectedItem = settings.AuthProvider;
-            var lblAuthUser = new Label { Location = new Point(15, 62), AutoSize = true, Text = "用户名:" };
-            txtAuthUsername = NewText(settings.AuthUsername, 110, 59, 180);
-            var lblAuthPass = new Label { Location = new Point(330, 62), AutoSize = true, Text = "密码:" };
-            txtAuthPassword = NewText(settings.AuthPassword, 395, 59, 180);
+            var lblAuthUser = new Label { Location = new Point(15, 63), AutoSize = true, Text = "用户名:" };
+            txtAuthUsername = NewText(settings.AuthUsername, 80, 60, 200);
+            var lblAuthPass = new Label { Location = new Point(310, 63), AutoSize = true, Text = "密码:" };
+            txtAuthPassword = NewText(settings.AuthPassword, 375, 60, 200);
             txtAuthPassword.UseSystemPasswordChar = true;
-            var lblAuthBind = new Label { Location = new Point(15, 94), AutoSize = true, Text = "绑定网卡:" };
-            txtAuthBind = NewText(settings.AuthBindInterface, 110, 91, 180);
-            var lblAuthDetect = new Label { Location = new Point(330, 94), AutoSize = true, Text = "探测URL:" };
-            txtAuthDetect = NewText(settings.AuthDetectionURL, 395, 91, 180);
-            var lblAuthUA = new Label { Location = new Point(15, 126), AutoSize = true, Text = "User-Agent:" };
-            txtAuthUA = NewText(settings.AuthUserAgent, 110, 123, 180);
-            var lblAuthNote = new Label { Location = new Point(15, 152), Size = new Size(600, 28), ForeColor = Color.Gray };
-            lblAuthNote.Text = "依赖广东天翼校园网（CCTP 客户端协议）；密码明文存 config.json。高级项（check_interval / retry_interval / sessions_dir）在 config.json。";
+            var lblAuthBind = new Label { Location = new Point(15, 97), AutoSize = true, Text = "绑定网卡:" };
+            txtAuthBind = NewText(settings.AuthBindInterface, 80, 94, 200);
+            var lblAuthDetect = new Label { Location = new Point(310, 97), AutoSize = true, Text = "探测URL:" };
+            txtAuthDetect = NewText(settings.AuthDetectionURL, 375, 94, 200);
+            var lblAuthUA = new Label { Location = new Point(15, 131), AutoSize = true, Text = "User-Agent:" };
+            txtAuthUA = NewText(settings.AuthUserAgent, 95, 128, 200);
+            var lblAuthNote = new Label { Location = new Point(15, 152), Size = new Size(600, 20), ForeColor = Color.Gray };
+            lblAuthNote.Text = "广东天翼 CCTP 客户端协议；凭证明文存 config.json。";
             authGroup.Controls.Add(chkAuthEnabled);
             authGroup.Controls.Add(lblAuthProvider);
             authGroup.Controls.Add(cmbAuthProvider);
@@ -136,8 +137,8 @@ namespace WifiHotspot
             authGroup.Controls.Add(txtAuthUA);
             authGroup.Controls.Add(lblAuthNote);
 
-            var monitorGroup = new GroupBox { Text = "核心监控（只读，不改包）", Location = new Point(12, 775), Size = new Size(640, 125) };
-            var missing = new GroupBox { Text = "未实现功能", Location = new Point(12, 910), Size = new Size(640, 100) };
+            var monitorGroup = new GroupBox { Text = "核心监控（只读，不改包）", Location = new Point(12, 775), Size = new Size(640, 125), BackColor = Color.White };
+            var missing = new GroupBox { Text = "未实现功能", Location = new Point(12, 910), Size = new Size(640, 100), BackColor = Color.White };
             var note = new Label { Location = new Point(15, 545), Size = new Size(600, 30), ForeColor = Color.Gray };
             note.Text = "内嵌 DNS 在全局 TUN / Linux redirect 的 UDP:53 拦截路径生效，先查本地缓存，未命中时经出口网卡 DNS 上游查询；ICS 原生模式下 53 由 Windows ICS 占用。WinDivert 只读监控 UDP:53 验证“手机是否发出”和“电脑是否转发”。TUN 与 WinDivert 网络层归一化互斥。";
 
@@ -342,7 +343,7 @@ namespace WifiHotspot
             monitorGroup.Controls.Add(lblMonitorStatus);
             monitorGroup.Controls.Add(btnToggleMonitor);
 
-            var grpProbe = new GroupBox { Text = "探针日志 / 连通性测试", Location = new Point(12, 1015), Size = new Size(640, 250) };
+            var grpProbe = new GroupBox { Text = "探针日志 / 连通性测试", Location = new Point(12, 1015), Size = new Size(640, 250), BackColor = Color.White };
             txtProbeLog = new TextBox { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical, BackColor = Color.White, Font = new Font("Consolas", 9F) };
             var probePanel = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(6, 6, 6, 6) };
             probePanel.SuspendLayout();
