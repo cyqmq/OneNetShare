@@ -7,8 +7,14 @@ import (
 
 // Config 客户端认证配置
 type Config struct {
-	Username      string `json:"username"`
-	Password      string `json:"password"`
+	Username string `json:"username"`
+	Password string `json:"password"`
+
+	// PasswordDPAPI 是 Windows DPAPI（当前用户）加密后的 Base64 密文，来自 GUI
+	// 保存的 config.json；非空时优先于 Password（解密后使用）。明文 Password 仅
+	// 用于无 DPAPI 环境（Linux/OpenWrt 或手工配置）的向后兼容。
+	PasswordDPAPI string `json:"password_dpapi"`
+
 	CheckInterval int    `json:"check_interval"`
 	RetryInterval int    `json:"retry_interval"`
 	BindInterface string `json:"bind_interface"`

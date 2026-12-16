@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 using System.Web.Script.Serialization;
 
@@ -62,6 +63,7 @@ namespace WifiHotspot
         public string AuthProvider { get; set; }
         public string AuthUsername { get; set; }
         public string AuthPassword { get; set; }
+        public string AuthPasswordDPAPI { get; set; }   // Base64 DPAPI 密文；非空时优先于 AuthPassword
         public string AuthBindInterface { get; set; }
         public string AuthDnsAddress { get; set; }
         public string AuthDetectionURL { get; set; }
@@ -158,7 +160,8 @@ namespace WifiHotspot
                 AuthEnabled = GetBool(auth, "enabled", false),
                 AuthProvider = GetString(auth, "provider", "esurfing"),
                 AuthUsername = GetString(auth, "username", ""),
-                AuthPassword = GetString(auth, "password", ""),
+                AuthPassword = DecryptPassword(GetString(auth, "password", ""), GetString(auth, "password_dpapi", "")),
+                AuthPasswordDPAPI = GetString(auth, "password_dpapi", ""),
                 AuthBindInterface = GetString(auth, "bind_interface", ""),
                 AuthDnsAddress = GetString(auth, "dns_address", ""),
                 AuthDetectionURL = GetString(auth, "detection_url", ""),
@@ -284,7 +287,10 @@ namespace WifiHotspot
             SetBool(auth, "enabled", settings.AuthEnabled);
             SetString(auth, "provider", string.IsNullOrEmpty(settings.AuthProvider) ? "esurfing" : settings.AuthProvider);
             SetString(auth, "username", settings.AuthUsername ?? "");
-            SetString(auth, "password", settings.AuthPassword ?? "");
+            // 密码不落明文：GUI 输入为明文，此处 DPAPI 加密写 password_dpapi，password 置空。
+            // Go 侧读取时 password_dpapi 优先解密；password 保留仅作无 DPAPI 环境的兼容。
+            SetString(auth, "password", "");
+            SetString(auth, "password_dpapi", EncryptPassword(settings.AuthPassword ?? ""));
             SetString(auth, "bind_interface", settings.AuthBindInterface ?? "");
             SetString(auth, "dns_address", settings.AuthDnsAddress ?? "");
             SetString(auth, "detection_url", settings.AuthDetectionURL ?? "");
@@ -453,6 +459,41 @@ namespace WifiHotspot
         private static void SetString(IDictionary<string, object> dict, string key, string value)
         {
             dict[key] = value;
+        }
+
+        // DPAPI（当前用户作用域）加密密码 → Base64；空密码返回空串。失败回退空串
+        // （调用方已置 password 为空，宁可不保存也不落明文）。
+        private static string EncryptPassword(string plain)
+        {
+            if (string.IsNullOrEmpty(plain)) return string.Empty;
+            try
+            {
+                byte[] enc = ProtectedData.Protect(Encoding.UTF8.GetBytes(plain), null, DataProtectionScope.CurrentUser);
+                return Convert.ToBase64String(enc);
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
+        // 优先 DPAPI 解密 password_dpapi；解密失败或无密文时回退明文 password。
+        // 换机器/换用户后 DPAPI 密文不可解，此时若也无明文则返回空（GUI 显示空，重新输入）。
+        private static string DecryptPassword(string plain, string dpapi)
+        {
+            if (!string.IsNullOrEmpty(dpapi))
+            {
+                try
+                {
+                    byte[] dec = ProtectedData.Unprotect(Convert.FromBase64String(dpapi), null, DataProtectionScope.CurrentUser);
+                    return Encoding.UTF8.GetString(dec);
+                }
+                catch
+                {
+                    // 密文来自其他用户/机器，无法解密
+                }
+            }
+            return plain ?? string.Empty;
         }
 
         private static string GetDnsServers(IDictionary<string, object> dns)

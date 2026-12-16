@@ -102,6 +102,16 @@ func configFromOptions(opts map[string]any) (Config, error) {
 	var c Config
 	c.Username = optString(opts, "username")
 	c.Password = optString(opts, "password")
+	c.PasswordDPAPI = optString(opts, "password_dpapi")
+	// GUI 保存时密码走 DPAPI（password_dpapi），明文 password 已置空。
+	// 非 Windows 环境（Linux/OpenWrt）无 DPAPI，回退明文；解密失败报错提示重存。
+	if c.PasswordDPAPI != "" {
+		pw, err := decryptDPAPI(c.PasswordDPAPI)
+		if err != nil {
+			return Config{}, fmt.Errorf("decrypt password_dpapi: %w", err)
+		}
+		c.Password = pw
+	}
 	c.BindInterface = optString(opts, "bind_interface")
 	c.DnsAddress = optString(opts, "dns_address")
 	c.DetectionURL = optString(opts, "detection_url")
