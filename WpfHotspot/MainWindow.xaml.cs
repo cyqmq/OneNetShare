@@ -1,13 +1,23 @@
+using System;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Threading;
 
 namespace WifiHotspot
 {
     public partial class MainWindow : Window
     {
+        private readonly DashboardViewModel _vm = new DashboardViewModel();
+        private readonly DispatcherTimer _timer;
+
         public MainWindow()
         {
             InitializeComponent();
+            DataContext = _vm;
+            _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            _timer.Tick += delegate { _vm.Refresh(); };
+            Loaded += delegate { _vm.Refresh(); _timer.Start(); };
+            Closed += delegate { _timer.Stop(); };
         }
 
         // 标题栏按下：拖拽移动窗口（无系统标题栏时自绘标题栏需 DragMove）
@@ -28,6 +38,16 @@ namespace WifiHotspot
         private void CloseButton_Click(object sender, RoutedEventArgs e)
         {
             Close();
+        }
+
+        private void Start_Click(object sender, RoutedEventArgs e)
+        {
+            _vm.StartHotspot();
+        }
+
+        private void Stop_Click(object sender, RoutedEventArgs e)
+        {
+            _vm.StopHotspot();
         }
     }
 }
