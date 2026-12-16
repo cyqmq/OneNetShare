@@ -29,6 +29,7 @@ type Config struct {
 	DeviceForge       DeviceForgeConfig   `json:"deviceforge"`
 	Monitor           MonitorConfig       `json:"monitor"`
 	OutboundGuard     OutboundGuardConfig `json:"outbound_guard"`
+	Auth              AuthConfig          `json:"auth"`
 }
 
 type MonitorConfig struct {
@@ -89,6 +90,20 @@ type OutboundGuardConfig struct {
 
 func (c OutboundGuardConfig) IsEnabled() bool {
 	return c.Enabled && (len(c.UDPPorts) > 0 || len(c.TCPPorts) > 0 || c.BlockBroadcast || c.BlockMulticast)
+}
+
+// AuthConfig 校园网自动认证（广东天翼 CCTP 客户端协议）配置。
+// 启用后 hotspot-proxy 会作为常驻 worker 检测网络、认证并心跳保活。
+type AuthConfig struct {
+	Enabled        bool   `json:"enabled"`
+	Username       string `json:"username,omitempty"`
+	Password       string `json:"password,omitempty"`
+	BindInterface  string `json:"bind_interface,omitempty"`
+	DnsAddress     string `json:"dns_address,omitempty"`
+	UserAgent      string `json:"user_agent,omitempty"`
+	CheckInterval  int    `json:"check_interval,omitempty"`
+	RetryInterval  int    `json:"retry_interval,omitempty"`
+	SessionsDir    string `json:"sessions_dir,omitempty"`
 }
 
 type UDPForgeConfig struct {
@@ -250,6 +265,12 @@ func (l *Loader) applyDefaults(cfg *Config) {
 	}
 	if cfg.Log.Level == "" {
 		cfg.Log.Level = "info"
+	}
+	if cfg.Auth.CheckInterval <= 0 {
+		cfg.Auth.CheckInterval = 10000
+	}
+	if cfg.Auth.RetryInterval == 0 {
+		cfg.Auth.RetryInterval = 10000
 	}
 	if cfg.Network.MssClamp <= 0 || cfg.Network.MssClamp > 65535 {
 		cfg.Network.MssClamp = 1460
@@ -443,6 +464,17 @@ func DefaultJSON() string {
   "auto_reload": true,
   "network": {"enabled": false, "mtu_clamp_enabled": false, "mss_clamp": 1460},
   "log": {"level": "info", "file": ""},
+  "auth": {
+    "enabled": false,
+    "username": "",
+    "password": "",
+    "bind_interface": "",
+    "dns_address": "",
+    "user_agent": "auto",
+    "check_interval": 10000,
+    "retry_interval": 10000,
+    "sessions_dir": ""
+  },
   "tun": {
     "enabled": false,
     "name": "OneNetShare Tunnel",

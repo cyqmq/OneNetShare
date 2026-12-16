@@ -1,0 +1,22 @@
+Esurfing package attribution
+============================
+
+This package (hotspot-proxy/internal/esurfing) is derived from:
+
+  EchoPing07/Esurfing-go-webui
+  https://github.com/EchoPing07/Esurfing-go-webui
+  Copyright EchoPing07 and contributors
+  Licensed under the Apache License, Version 2.0 (see LICENSE)
+
+Modifications made for OneNetShare:
+  - Re-packaged from the original single-binary `package main` application
+    into the `hotspot-proxy/internal/esurfing` library package.
+  - Removed the web UI / REST API / manager / log hub / entrypoint.
+  - Added Worker (auth worker with session persistence/resume), the
+    validUserAgent helper, and an `auth` config section in hotspot-proxy.
+  - Cross-compiles for Windows and OpenWrt (linux/386, amd64, armv5, armv7,
+    arm64, mipsle); Linux builds use SO_BINDTODEVICE for multi-WAN pinning.
+
+The original project is permanently unmaintained (as of 2026-09); its protocol
+core (24 Algo-IDs, UA fallback chain, session resume, heartbeat) is retained
+here and must be maintained by OneNetShare if campus auth is used.

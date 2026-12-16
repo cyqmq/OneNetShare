@@ -234,3 +234,57 @@ GOOS=windows GOARCH=amd64 go build -o build/hotspot-proxy-win-x64.exe   ./cmd/ho
 5. **`proxy/internal/tun/tun.go` `handlePacket`**：`c.upstream == nil` 时静默丢弃 payload；SYN-ACK 与上游 `Dial` 之间的窗口期丢数据。可在连接建立前缓存或让客户端重传。
 6. **`proxy/internal/deviceforge/dns_resolver.go` `resolve`**：等待同一 key 挂起查询的协程，在上游失败时返回"未完成"而非缓存空结果；对同 key 高频并发查询可能反复触发上游。可加负缓存。
 7. **`proxy/internal/tun/http_rewrite.go`**：chunked 请求体无法按长度切分，会按非请求数据继续缓冲解析；功能依赖 `looksLikeHTTPRequest` 兜底。属可接受的简化。
+
+## 附录 B：Windows 自动认证调研与集成方案（2026-12-16）
+
+### B.1 结论
+
+- **Windows 侧目前没有自动认证**：C# 侧只有 Portal 封堵（丢包到认证网关），无凭据保存/网关探测/表单提交/自动重登；登录是宿主电脑一次性用浏览器完成，再开热点分享。
+- 自动认证目前只在 **OpenWrt/iStoreOS 侧**（`campus-auth.sh` + ESurfingClient），强耦合广东电信。
+
+### B.2 开源候选调研（2026-12-16）
+
+| 项目 | 语言 | 最后更新 | 协议 | Windows | 许可 | 状态 |
+|------|------|---------|------|---------|------|------|
+| **EchoPing07/Esurfing-go-webui** | Go | 2026-09-07 | 客户端 | ✅ | Apache-2.0 | 永久停维护，但算法全（24 个）+ 真实服务器验证数据；**选为移植源** |
+| KindLittleTurtle/esurfing-uplink | Rust | 2026-12-15 | 客户端 | ✅ | MIT | 最新最完整（守护+网页面板+自动发现+DPAPI），独立工具 |
+| moonkagariqaq/Lunagi | Go+WPF | 2026-12-14 | 客户端 | ✅ | 未定 | 发布暂停：Defender 误报 + 新核心未验收 |
+| fotlim/campus-net | PowerShell | 2026-10-22 | 天翼预设走客户端 | ✅ | 未定 | 天翼链路仅假服务器验证，真实校园未实测 |
+| Pandaft/ESurfingPy-CLI | Python | 2025-07-03 | **网页端** | ✅ | MIT | 唯一网页端实现，但需验证码 OCR、接口随学校变 |
+
+> 背景：2021-10-20 广东天翼关停部分学校网页认证通道；2024-03-27 系统升级令旧客户端实现失效。故 2025-2026 活跃项目均转向**客户端协议**（CCTP：`/ticket.cgi` 握手 + `/auth.cgi` 登录 + Algo-ID 加密 + keep-alive）。
+
+### B.3 认证通道 vs 共享检测（两层）
+
+- **认证通道**（网页端 / 客户端协议）：决定能否登录、会话多严格、多易被指纹。客户端协议有状态会话 + 心跳 + 可指纹（version/UA 家族/Algo-ID），运营商有官方客户端参考行为，第三方须逐字节吻合；2024 升级即证明其在主动排除第三方。网页端绑定松散、无心跳，但多已关停、要验证码。
+- **共享/多设备检测**（TTL / TCP 指纹 / 流量模式 / 并发连接 / 设备指纹）：是独立一层，正是本项目的 proxy + DeviceForge + TTL 归一化在对付的。
+- **结论**：选客户端协议登录，登录动作更严格、更易被运营商指纹/踢线，但**不影响**本项目共享伪装（那是流量层的事）。客户端协议是当前唯一普遍可行 + 全自动路线。
+
+### B.4 移植方案（Esurfing-go-webui → OneNetShare）
+
+- **已验证**：克隆至 `C:\Users\Administrator\esurfing-go-webui`；安装 Go 1.26.12（`C:\go126`）；`go test ./...` 全绿（14.083s，KAT + mock e2e + UA 回退 + 会话恢复）。
+- **拟抽为 `proxy/internal/esurfing` 包**：`client.go`、`auth.go`、`cipher*.go`、`xml.go`、`request.go`、`utils.go`、`session.go`、`config.go`（改 `package main`→`esurfing`，去掉 web/api/manager/loghub/main）。依赖仅 `emmansun/gmsm` + `google/uuid`，Windows 可移植（唯一 Linux 专属 `bindToDeviceFunc` 在 `utils_linux.go`，默认 nil）。
+- **前置**：`proxy/go.mod` 需从 `go 1.22` bump 到 `go 1.26`（认证核心要求 ≥1.25.3）；bump 后需重验全部交叉编译目标。
+- **接线**：`hotspot-proxy` 增加可选 auth worker（读 config，`CheckNetwork`→`Auth`→心跳保活，会话持久化/恢复），Windows 上随代理常驻。
+- **许可**：OneNetShare 根目录**无 LICENSE**；并入 Apache-2.0 代码须保留其 LICENSE + 在改动文件加「已修改」声明。建议同时给 OneNetShare 定 LICENSE（Apache-2.0 或 GPL 均可容）。
+- **未验证项**：真实校园网登录需在校园环境 + 有效账号实测（本机无校园网）；协议升级需持续跟进（参考源已停维护，需自己维护）。
+
+### B.5 TODO 追加
+
+- [x] 用 Go 1.26 交叉编译验证 `proxy` 全部目标（bump 后）
+- [x] 移植 `internal/esurfing` 包并接线 auth worker
+- [x] 保留 Apache-2.0 声明（LICENSE + NOTICE + doc.go）
+- [ ] 为 OneNetShare 定 LICENSE（并入 Apache-2.0 代码后建议统一）
+- [ ] 在真实校园网 + 有效账号下验证自动认证（本机无校园网）
+- [ ] C# 侧增加 auth 配置 UI（可选，目前走 config.json）
+
+### B.6 移植实施结果（2026-12-16）
+
+- **新增 `proxy/internal/esurfing/`**（16 文件）：`client.go`、`auth.go`、`cipher*.go`、`xml.go`、`request.go`、`utils.go`、`utils_linux.go`、`session.go`、`config.go`、`worker.go`、`doc.go`、`LICENSE`、`NOTICE`。
+- **config**：新增 `auth` 段（`AuthConfig`：enabled/username/password/bind_interface/dns_address/user_agent/check_interval/retry_interval/sessions_dir），含默认值 + `DefaultJSON` 模板。
+- **接线**：`main.go` 在 `cfg := loader.Get()` 后，若 `auth.enabled` 且有凭据则启动 `esurfing.Worker`（会话持久化默认 `<config_dir>/esurfing_sessions`）；`/status` 增加 `auth_*` 行。
+- **验证**：
+  - Go 1.26.12（`C:\go126`）；`go vet ./...` ✅、`go test ./...` ✅（全部包）。
+  - 交叉编译 8 目标（OpenWrt x86/x64/armv5/armv7/arm64/mipsle + Win x86/x64）✅。
+  - 冒烟：auth 关闭 `/status` 正常（`auth_enabled=false`）；auth 启用（占位凭据）worker 启动并 `[auth] status=online`，代理不崩。
+- **许可**：来源 `EchoPing07/Esurfing-go-webui`（Apache-2.0，2026-09 起永久停维护）；已保留 LICENSE + NOTICE + doc.go 归属，改动文件标注。

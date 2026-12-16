@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -16,6 +18,7 @@ import (
 
 	"hotspot-proxy/internal/config"
 	"hotspot-proxy/internal/deviceforge"
+	"hotspot-proxy/internal/esurfing"
 	"hotspot-proxy/internal/headers"
 	"hotspot-proxy/internal/monitor"
 	"hotspot-proxy/internal/outboundguard"
@@ -102,6 +105,31 @@ func main() {
 	headerEngine = headers.NewEngine(loader, tracker)
 
 	cfg := loader.Get()
+
+	// 校园网自动认证（可选，广东天翼 CCTP 客户端协议）：启用后保持宿主校园网会话在线，
+	// 掉线/被踢自动重认证。与共享检测层（DeviceForge/Portal 封堵）相互独立。
+	if cfg.Auth.Enabled && cfg.Auth.Username != "" && cfg.Auth.Password != "" {
+		authCtx, authCancel := context.WithCancel(context.Background())
+		defer authCancel()
+		sessionsDir := cfg.Auth.SessionsDir
+		if sessionsDir == "" {
+			sessionsDir = filepath.Join(filepath.Dir(path), "esurfing_sessions")
+		}
+		authWorker := esurfing.NewWorker(esurfing.Config{
+			Username:       cfg.Auth.Username,
+			Password:       cfg.Auth.Password,
+			BindInterface:  cfg.Auth.BindInterface,
+			DnsAddress:     cfg.Auth.DnsAddress,
+			UserAgent:      cfg.Auth.UserAgent,
+			CheckInterval:  cfg.Auth.CheckInterval,
+			RetryInterval:  cfg.Auth.RetryInterval,
+		}, logger, sessionsDir)
+		go func() {
+			if err := authWorker.Run(authCtx); err != nil {
+				logger.Printf("[auth] worker 退出: %v", err)
+			}
+		}()
+	}
 
 	if cfg.TUN.Enabled {
 		tunDev, err := tun.New(cfg.TUN.Name, cfg.TUN.IP, logger)
@@ -295,6 +323,9 @@ func startStatusServer(loader *config.Loader, logger *log.Logger, stop func(), t
 		}
 		fmt.Fprintf(w, "mode=%s enabled=%v profile=%s ua_preset=%s user_agent_override=%s rules=%d tun=%v\n",
 			cfg.Mode, cfg.Enabled, cfg.DefaultProfile, cfg.UAPreset, cfg.UserAgentOverride, len(cfg.Rules), cfg.TUN.Enabled)
+		fmt.Fprintf(w, "auth_enabled=%v username_set=%v bind=%q ua=%q check_ms=%d retry_ms=%d sessions=%q\n",
+			cfg.Auth.Enabled, cfg.Auth.Username != "", cfg.Auth.BindInterface, cfg.Auth.UserAgent,
+			cfg.Auth.CheckInterval, cfg.Auth.RetryInterval, cfg.Auth.SessionsDir)
 		fmt.Fprintf(w, "deviceforge=%v target=%s udp=%v dns=%v ntp=%v mdns=%v dhcp=%v captive=%v/%s headers=%v\n",
 			cfg.DeviceForge.Enabled, cfg.DeviceForge.TargetOS, cfg.DeviceForge.UDP.Enabled,
 			cfg.DeviceForge.DNS.Enabled, cfg.DeviceForge.NTP.Enabled,
