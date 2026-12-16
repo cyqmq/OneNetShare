@@ -324,10 +324,18 @@ namespace WifiHotspot
                     UseShellExecute = false
                 };
                 using (var process = Process.Start(start))
+                using (var stdoutBuffer = new System.IO.MemoryStream())
+                using (var stderrBuffer = new System.IO.MemoryStream())
                 {
-                    string output = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
+                    // 异步读 stdout/stderr，避免输出较大时管道缓冲填满导致父进程与子进程互相等待死锁。
+                    System.Threading.Tasks.Task stdoutTask = process.StandardOutput.BaseStream.CopyToAsync(stdoutBuffer);
+                    System.Threading.Tasks.Task stderrTask = process.StandardError.BaseStream.CopyToAsync(stderrBuffer);
                     process.WaitForExit();
-                    return new HotspotResult { Success = process.ExitCode == 0, Message = output.Trim() };
+                    System.Threading.Tasks.Task.WaitAll(stdoutTask, stderrTask);
+
+                    string output = (System.Text.Encoding.UTF8.GetString(stdoutBuffer.ToArray()) + "\n" +
+                                     System.Text.Encoding.UTF8.GetString(stderrBuffer.ToArray())).Trim();
+                    return new HotspotResult { Success = process.ExitCode == 0, Message = output };
                 }
             }
             catch (Exception ex)

@@ -298,8 +298,17 @@ func (e *Engine) RewriteWithClient(req *Request, originalDst, client string) (st
 
 	uri := req.URI
 	if strings.HasPrefix(uri, "http://") && cfg.Mode == "forward" {
-		if idx := strings.Index(uri[len("http://"):], "/"); idx > 0 {
-			uri = uri[len("http://")+idx:]
+		// 正向代理收到的是绝对形式 URI；转发到源站应改写为 origin-form。
+		rest := uri[len("http://"):]
+		if idx := strings.IndexAny(rest, "/?"); idx > 0 {
+			uri = rest[idx:]
+			if rest[idx] == '?' {
+				// 只有查询串没有路径，origin-form 需要显式根路径 "/"。
+				uri = "/" + uri
+			}
+		} else {
+			// 形如 "http://host" 无路径/查询，使用 origin-form 根路径。
+			uri = "/"
 		}
 	}
 

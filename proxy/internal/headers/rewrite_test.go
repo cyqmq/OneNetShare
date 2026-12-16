@@ -228,3 +228,44 @@ func TestRewriteWithClientExactPreservesHeaderLength(t *testing.T) {
 		t.Fatalf("UA 未被改写: %s", rewritten)
 	}
 }
+
+func TestRewriteForwardAbsoluteURIToOriginForm(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	data := `{"enabled":true,"mode":"forward","default_profile":"chrome-win11","rules":[],"deviceforge":{"enabled":true,"headers":true}}`
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loader, err := config.NewLoader(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := NewEngine(loader)
+	cases := []struct {
+		uri  string
+		want string
+	}{
+		{"http://example.com/path", "/path"},
+		{"http://example.com", "/"},
+		{"http://example.com?x=1", "/?x=1"},
+		{"http://example.com/", "/"},
+	}
+	for _, c := range cases {
+		req := &Request{
+			Method: "GET",
+			URI:    c.uri,
+			Proto:  "HTTP/1.1",
+			Host:   "example.com",
+			Path:   c.want,
+			Headers: []Header{
+				{Key: "User-Agent", Value: "probe/1.0"},
+			},
+		}
+		_, rewritten, err := engine.Rewrite(req, "")
+		if err != nil {
+			t.Fatalf("%s: %v", c.uri, err)
+		}
+		if !strings.HasPrefix(rewritten, "GET "+c.want+" HTTP/1.1\r\n") {
+			t.Fatalf("uri=%s 期望请求行 GET %s，实际: %s", c.uri, c.want, strings.SplitN(rewritten, "\r\n", 2)[0])
+		}
+	}
+}

@@ -1,0 +1,236 @@
+# OneNetShare 接手与维护指南
+
+> 本文件是后续维护者的起点。它汇总了项目定位、架构、配置体系、构建方法、验证结果与已知边界。
+> 最后更新：2026-12-16（接手首日）。
+
+## 1. 项目定位
+
+OneNetShare 的目标是**让校园网检测不到「共享上网 / 代理」痕迹**：把 LAN 侧不同终端（手机、电脑）的出站流量收敛为**同一台设备的画像**，从而避免校园网按「多终端特征 / TTL 递减 / 代理特征」识别共享。
+
+当前默认运行在「**校园网识别验证模式**」：只开启代理与只读监控，所有主动改写 / 封堵默认关闭。目的是先确认校园网是否能识别到共享，再逐项开启防护。**不要**一上来就全开。
+
+技术形态是「Windows 原型验证 + OpenWrt/iStoreOS 最终部署」：
+
+| 模块 | 技术栈 | 作用 |
+|------|--------|------|
+| `WifiHotspot/` | C# / WinForms，.NET Framework 4.8，x86 | Windows 10/11 创建热点 + ICS 共享 + 各防护模块的启动/停止/状态 UI |
+| `proxy/` | Go 1.22，单文件二进制 | 透明/正向代理 + HTTP Header 归一化 + DeviceForge + 内嵌 DNS/NTP/mDNS/DHCP + TUN |
+| `openwrt/` | Shell + nftables | OpenWrt/iStoreOS TTL/Hop Limit 出口归一化 |
+
+`proxy/` 是核心：它同时服务 Windows（`forward` 正向代理 / `tun` Wintun 全局接管）与 OpenWrt/iStoreOS（`redirect`/`tproxy`/`tun` 透明接管）。
+
+## 2. 流量路径（数据流）
+
+### 2.1 OpenWrt REDIRECT 模式（默认）
+
+```
+手机/电脑 → 网关 LAN → iptables nat PREROUTING: HOTSPOT_PROXY 链
+         → TCP 80/443, UDP 53/123/5353(显式端口) REDIRECT 到 18080/18443/18xxx
+         → hotspot-proxy 读 SO_ORIGINAL_DST
+         → 用 net.Dial 从网关内核【重新发起】TCP 连接 → 校园网
+```
+
+关键点：代理**不是**转发，而是每次 `net.Dial` 新建 socket。因此 WAN 侧看到的 TCP/IP 层参数（ISN、窗口、MSS、时间戳、源 IP、IPID）**天然是网关指纹**，不会透传下游终端特征。这正是「出口指纹统一」的根本机制。
+
+### 2.2 OpenWrt TUN 模式
+
+```
+手机/电脑 → 网关 → TUN 虚拟网卡 (用户态)
+         → hotspot-proxy 精简 TCP 状态机 (SYN/SYN-ACK/ACK/DATA/FIN/RST)
+         → HTTP 80 按消息边界解析并应用 Header 画像
+         → 出站仍由网关 net.Dial 发起
+```
+
+TUN 模式能接管**全端口 UDP**（REDIRECT 做不到），并统一 IPID/窗口等由我们自己生成的字段（模拟网关栈）。Windows 侧对应 Wintun 全局接管。
+
+### 2.3 Windows ICS 模式（native）
+
+```
+有线入口网卡(ICS Public) → Windows ICS/NAT → 热点虚拟网卡(ICS Private) → 手机
+```
+
+Windows 原生 ICS 占用 UDP:53。内嵌 DNS 需开全局 TUN 才能接手。有线入口模式下，WinDivert 网络层归一化被跳过，IPv6/Portal/出站封堵只作用于热点接口 ifIdx，避免改写上游有线流量。
+
+## 3. 模块架构
+
+### 3.1 proxy (Go)
+
+```
+proxy/
+├── cmd/hotspot-proxy/main.go        # 入口：加载配置、启动代理/TUN/监控/状态服务、信号处理
+├── internal/
+│   ├── config/                      # Config 模型、内置画像、UA 预设、一致性自检、配置加载器(热重载)
+│   │   ├── config.go                #   Config/Loader/默认值/域名匹配
+│   │   ├── presets.go               #   内置浏览器画像 (Chrome/Edge/Firefox/Safari/curl) 与 UA 构建
+│   │   ├── ua_catalog.go            #   UA 预设库
+│   │   ├── consistency.go           #   画像一致性自检 (identity=ok|warn)
+│   │   └── captive.go               #   Captive 域名/路径匹配
+│   ├── headers/rewrite.go           # HTTP Header 解析/重写引擎（含 TUN 等长写回）
+│   ├── proxy/server.go              # 透明/正向代理、CONNECT 盲隧道、Captive 代答
+│   ├── redirect/                    # SO_ORIGINAL_DST (Linux) / IP_TRANSPARENT
+│   ├── deviceforge/                 # UDP/DNS/NTP/mDNS/DHCP 指纹收敛 + Captive
+│   ├── tun/                         # TUN + TCP/UDP 状态机 (water 库, Windows Wintun)
+│   ├── monitor/                     # TLS ClientHello 被动解析 (SNI/JA3)、UA 记录、统计
+│   ├── outboundguard/               # 出站封堵 (QUIC/DoT/LLMNR/WS-D/广播/组播)
+│   ├── netutil/                     # 出口绑定 (Linux/windows)
+│   └── routes/                      # Windows 管理路由账本 (managedroutes.json)
+├── configs/config.json              # 规则配置示例
+├── configs/managedroutes.json       # Windows 管理路由策略示例
+├── ipk/                             # opkg/IPK + LuCI 打包模板
+└── scripts/                         # 部署/构建/看门狗/探测脚本
+```
+
+### 3.2 WifiHotspot (C#)
+
+```
+WifiHotspot/
+├── Program.cs                       # 入口
+├── MainForm.cs                      # 主窗体：仪表盘/配置/功能开关/运行监控/代理设置/环境检测
+├── HotspotManager.cs                # 热点核心：移动热点 API + netsh 承载网络、ICS、WLAN 服务恢复
+├── IcsManager.cs                    # ICS COM (HNetCfg.HNetShare)、DNS/DHCP 读写
+├── MobileHotspotManager.cs          # Windows 移动热点 API (WinRT)
+├── ProxyConfigManager.cs            # proxy/config.json 读写 (JavaScriptSerializer)
+├── ProxyProcessManager.cs           # hotspot-proxy.exe 启停 + /status /shutdown
+├── ProxyDiagnostics.cs              # 代理启动失败自动诊断
+├── NetworkNormalizer.cs             # WinDivert 网络层 TTL/IPID/TCP 归一化
+├── TrafficMonitor.cs                # WinDivert SNIFF 只读 TTL 监控
+├── DnsMonitor.cs                    # WinDivert SNIFF 只读 UDP:53 监控
+├── IPv6Guard.cs / PortalGuard.cs / OutboundGuard.cs   # 防护模块
+├── ProxySettingsForm.cs             # 代理功能开关窗口
+└── DiagnosisForm.cs / HotspotDiagnosis.cs             # 诊断
+```
+
+## 4. 配置体系
+
+有三套配置，互不同构，需注意同步：
+
+| 配置 | 位置 | 说明 |
+|------|------|------|
+| Windows GUI | `%AppData%\WifiHotspot\config.ini` | SSID/密码/拓扑/网卡 ID |
+| 代理配置 | `proxy.exe` 同目录 `config.json` | 代理/DeviceForge/监控/TUN/出站封堵/画像 |
+| 管理路由 | `config.json` 同目录 `managedroutes.json` | Windows 精确 IPv4 路由账本 |
+| OpenWrt UCI | `/etc/config/hotspot-proxy` | 服务骨架 + Portal 白名单 + 自动认证 |
+
+GUI 的 `ProxyConfigManager` 用 `JavaScriptSerializer` 读写 `config.json`，通过 `gui_generation` 让 Go 侧感知配置变更并热重载。
+
+**配置项速查**（完整见 `proxy/README.md` 与 `config.go`）：
+- `enabled` 全局代理开关；`mode` = `redirect`(OpenWrt 默认) / `forward`(Windows 默认) / `tproxy` / `tun`
+- `deviceforge.*`：`enabled` 总开关；`headers`/`udp`/`dns`/`ntp`/`mdns`/`dhcp`/`captive` 子开关
+- `monitor.*`：只读监控（ttl/ua/tls/dns）
+- `network.*`：WinDivert 网络层归一化（ttl/ipid/tcp_options/mtu_clamp）
+- `tun.*`：Wintun/用户态 TUN 接管
+- `outbound_guard.*`：出站封堵
+- `default_profile`/`ua_preset`：设备画像
+- `ipv6_policy`/`ipv6_guard_enabled`、`portal_*`：IPv6/Portal 封堵（Windows GUI 侧执行）
+
+## 5. 构建与工具链
+
+### 5.1 Go (proxy)
+
+- 需要 Go ≥ 1.22（`go.mod` 声明 `go 1.22`）。
+- 依赖：`golang.org/x/sys`、`github.com/songgao/water`（TUN）。
+- 模块代理：本项目开发机在无法直连 `proxy.golang.org` 时使用 `goproxy.cn`：
+  ```sh
+  go env -w GOPROXY="https://goproxy.cn,direct"
+  ```
+
+### 5.2 交叉编译目标
+
+```sh
+cd proxy
+GOOS=linux  GOARCH=386    go build -o build/hotspot-proxy-openwrt-x86     ./cmd/hotspot-proxy
+GOOS=linux  GOARCH=amd64  go build -o build/hotspot-proxy-openwrt-x64     ./cmd/hotspot-proxy
+GOOS=linux  GOARCH=arm  GOARM=5 go build -o build/hotspot-proxy-openwrt-armv5  ./cmd/hotspot-proxy
+GOOS=linux  GOARCH=arm  GOARM=7 go build -o build/hotspot-proxy-openwrt-armv7  ./cmd/hotspot-proxy
+GOOS=linux  GOARCH=arm64  go build -o build/hotspot-proxy-openwrt-arm64  ./cmd/hotspot-proxy
+GOOS=linux  GOARCH=mipsle go build -o build/hotspot-proxy-openwrt-mipsle ./cmd/hotspot-proxy
+GOOS=windows GOARCH=386  go build -o build/hotspot-proxy-win-x86.exe    ./cmd/hotspot-proxy
+GOOS=windows GOARCH=amd64 go build -o build/hotspot-proxy-win-x64.exe   ./cmd/hotspot-proxy
+```
+
+### 5.3 C# (WifiHotspot)
+
+- 老式（非 SDK 风格）csproj，`ToolsVersion="15.0"`，目标 `.NET Framework v4.8`，平台 x86。
+- 正确工具链：**Visual Studio 2022 Build Tools**，需组件：
+  - `Microsoft.VisualStudio.Workload.ManagedDesktopBuildTools`（含 MSBuild 17.x、C# 编译器、.NET Framework 4.8 目标包）
+  - `Microsoft.Net.Component.4.8.TargetingPack`
+- 安装（无人值守）：
+  ```sh
+  vs_BuildTools.exe --quiet --wait --norestart --installPath C:\BuildTools --add Microsoft.VisualStudio.Workload.ManagedDesktopBuildTools --includeRecommended
+  ```
+- 构建：
+  ```sh
+  "C:\BuildTools\MSBuild\Current\Bin\MSBuild.exe" WifiHotspot.sln /p:Configuration=Release /p:Platform=x86
+  ```
+
+> ⚠️ 机器上自带的 `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\MSBuild.exe` 也能跑，但会因缺 v4.8 参考程序集而降级用 .NET 4.0 引用集编译，产出的 exe **不是**可靠的 4.8 构建，切勿用它发布。
+
+## 6. 验证结果（2026-12-16）
+
+### 6.1 Go 侧：全部通过
+
+| 检查 | 结果 |
+|------|------|
+| `go build` (windows/amd64) | ✅ |
+| `go vet ./...` | ✅ |
+| `go test ./...` | ✅ 全部包通过（config/deviceforge/headers/monitor/outboundguard/routes/tun） |
+| 交叉编译 x86/x64/armv5/armv7/arm64/mipsle/win-x86/win-x64 | ✅ 全部成功 |
+
+### 6.2 C# 侧：通过
+
+- 工具链：Visual Studio 2022 Build Tools（MSBuild 17.14.60）+ .NET Framework 4.8 目标包。
+- 构建命令：
+  ```sh
+  "C:\BuildTools\MSBuild\Current\Bin\MSBuild.exe" WifiHotspot.sln /p:Configuration=Release /p:Platform=x86
+  ```
+- 结果：`WifiHotspot\bin\x86\Release\WifiHotspot.exe`（约 201KB，TargetFramework v4.8）✅，无警告。
+- 注意：需管理员权限运行；运行时需 `hotspot-proxy.exe`、`config.json`、WinDivert.dll/32.sys/64.sys（启用网络层归一化时）、`wintun.dll`（启用 TUN 时）同在程序目录。
+
+## 7. 已知边界与未实现项
+
+| 项 | 状态 | 位置 |
+|----|------|------|
+| TLS JA3/JA4 统一 | ❌ 未实现，客户端原始指纹透传 | `ProxySettingsForm.cs` 标注「未实现」 |
+| WebRTC 本地 IP 防泄漏 | ❌ 未实现 | 同上 |
+| STUN MESSAGE-INTEGRITY 重算 | ❌ 未实现 | 同上 |
+| HTTPS 不解密，Captive HTTPS 探测只能断开、不能代答 | 设计限制 | `proxy/README.md` |
+| REDIRECT 不支持全端口 UDP | 设计限制（用 TUN/TPROXY） | 同上 |
+| DHCP 广播改写主要在 TUN 路径生效 | 设计限制 | 同上 |
+| 校园网自动认证强耦合广东电信 ESurfingClient | 外部依赖 | 同上 |
+
+## 8. 后续工作（TODO）
+
+- [x] C# 侧用 Build Tools 验证构建（已通过）
+- [x] Go 代码审查（已确认若干问题，见附录 A）
+- [x] 修复 forward 模式绝对 URI → origin-form 转换（`headers/rewrite.go`）
+- [x] 修复 `IcsManager.RunCommand` 管道死锁风险（异步读）
+- [ ] 评估并修复 `tun.go` 每包独立 goroutine 导致的 TCP 顺序/竞态（见附录 A 项 1）
+- [ ] 在真实 WinDivert/TUN 环境做回归测试后，再合并涉及网络层的改动
+
+## 附录 A：代码审查发现（2026-12-16）
+
+### 已修复
+
+1. **`proxy/internal/headers/rewrite.go` — forward 模式绝对 URI 未转 origin-form**（低）
+   - 现象：`GET http://host`（无路径）会以绝对形式原样发给源站，非标准；`http://host?x=1` 会产出 `?x=1`（缺根路径）。
+   - 修复：`http://host`→`/`，`http://host?x=1`→`/?x=1`，`http://host/path`→`/path`。
+   - 验证：新增 `TestRewriteForwardAbsoluteURIToOriginForm`（4 个用例，含回归边界）。
+
+2. **`WifiHotspot/IcsManager.cs` — `RunCommand` 管道死锁风险**（低）
+   - 现象：同步 `StandardOutput.ReadToEnd()` + `StandardError.ReadToEnd()` 再 `WaitForExit()`，若子进程输出较多（如某些 netsh/WMI 输出）可能因管道缓冲填满互相等待而死锁。
+   - 修复：改为异步 `CopyToAsync` 读两个流后 `WaitAll`，与 `HotspotManager.RunCommand` 的既有正确模式一致。
+
+### 建议后续处理（未改动，避免在无 TUN 实机时贸然改动）
+
+3. **`proxy/internal/tun/tun.go` — 每包独立 goroutine，TCP 无按连接串行化**（高，需实机回归）
+   - `Run()` 对每个包 `go d.handlePacket(pkt)`；同一 TCP 连接的多个段可能并发处理，导致：
+     - 上游写入乱序（破坏 HTTP 流完整性）；
+     - `c.tlsBuf` / `c.tlsInspected` / `c.ack` 无锁并发写（数据竞态，`go test -race` 可复现）。
+   - 建议：为每个连接引入一个带缓冲 channel + 单消费者 goroutine，按到达顺序串行处理该连接的包；或至少对 payload 写与 TLS 缓冲加每连接互斥，并把 ack 更新改为原子/加锁。
+
+### 观察（低，暂不改）
+
+4. **`proxy/internal/deviceforge/deviceforge.go` `getOrCreateSession`**：`Load` 后 `Store` 非原子，同一 UDP key 并发首包可能建两个会话（泄漏一个）。可加 `LoadOrStore` 处理。
+5. **`proxy/internal/tun/tun.go` `handlePacket`**：`c.upstream == nil` 时静默丢弃 payload；SYN-ACK 与上游 `Dial` 之间的窗口期丢数据。可在连接建立前缓存或让客户端重传。
+6. **`proxy/internal/deviceforge/dns_resolver.go` `resolve`**：等待同一 key 挂起查询的协程，在上游失败时返回"未完成"而非缓存空结果；对同 key 高频并发查询可能反复触发上游。可加负缓存。
+7. **`proxy/internal/tun/http_rewrite.go`**：chunked 请求体无法按长度切分，会按非请求数据继续缓冲解析；功能依赖 `looksLikeHTTPRequest` 兜底。属可接受的简化。
