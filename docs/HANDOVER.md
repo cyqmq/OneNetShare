@@ -316,6 +316,15 @@ GOOS=windows GOARCH=amd64 go build -o build/hotspot-proxy-win-x64.exe   ./cmd/ho
 - 产物：`proxy/build/hotspot-auth-test-win-x64.exe`（amd64）/ `-win-x86.exe`。vet 干净。
 - 用途：校园网 + 有效账号下单独验证认证链路，再接入整套 proxy。
 
+### B.7.3 真实校园网实测成功（2026-12-16）+ logout 容错
+
+- **WiFi 与有线均自动登录成功**（`hotspot-auth-test-win-x64.exe`，广东天翼 CCTP）：
+  - WiFi：`[auth:ok] 认证成功 user_ip=172.17.71.5`，UA `CCTP/android11_64/2104`，Algo-ID `35101415-…`（池内），心跳 900s。
+  - 有线：首试 `auth failed: EOF` → 重试成功（retry_interval=10s 生效）→ `认证成功 user_ip=172.17.66.84`，Algo-ID `D755A536-…`。
+  - 结论：**该校园网（门户 `index_gz.jsp` + `wlanacip`/`wlanuserip`）与 CCTP 客户端协议兼容，无需改协议/加算法**。
+- **logout 修复（`b041a80`）**：退出时 `send term failed: ciphertext length must be a multiple of the block size`——term 请求已发出但响应体非合法加密负载（空/非对齐/网关页），`Decrypt` 失败。新增 `sendTerm`：响应不可解密降级为 debug（尽力而为清理），仅加密/构造请求失败仍 warn。不影响认证/心跳。
+- **备注**：有线首试 `EOF` 属瞬时网络抖动，重试自动恢复，无需处理；如高频出现再查。
+
 ### B.8 真实校园网验证指引（2026-12-16）
 
 > 本机无校园网，需在校园环境实测。**前提**：广东天翼校园网 + 有效账号 + 已用浏览器登录过一次（获取 Portal 环境）。
