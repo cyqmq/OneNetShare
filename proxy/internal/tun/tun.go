@@ -53,10 +53,11 @@ type connection struct {
 	seq          uint32
 	ack          uint32
 	stateMu      sync.Mutex
+	connMu       sync.Mutex // 串行化同一连接下游→上游包处理
 	upstream     net.Conn
 	http         *httpStreamRewriter
 	httpMu       sync.Mutex
-	lastSeen     time.Time
+	lastSeen     atomic.Int64 // unix 纳秒；atomic 供 StartCleanup 并发读
 	closed       bool
 	tlsInspected bool
 	tlsBuf       []byte
@@ -355,7 +356,13 @@ func (d *Device) handlePacket(pkt []byte) {
 		return
 	}
 	c := val.(*connection)
-	c.lastSeen = time.Now()
+	c.lastSeen.Store(time.Now().UnixNano())
+
+	// 串行化同一连接的包处理：Run 为每包起 goroutine，若无锁则同一 TCP 连接的
+	// 多个段会并发处理，导致上游写入乱序（破坏 HTTP 流）、tlsBuf/tlsInspected/
+	// ack 数据竞态（go test -race 可复现）。connMu 保证下游→上游按到达顺序执行。
+	c.connMu.Lock()
+	defer c.connMu.Unlock()
 
 	if dstPort == 443 && !c.tlsInspected && d.monitor != nil {
 		d.inspectTLS(c, payload, dstIP, dstPort)
@@ -429,8 +436,8 @@ func (d *Device) handleSYN(key string, srcIP net.IP, srcPort uint16, dstIP net.I
 		key: key, clientIP: srcIP, clientPort: srcPort,
 		dstIP: dstIP, dstPort: dstPort,
 		seq: atomic.AddUint32(&globalISN, 1), ack: seq + 1,
-		lastSeen: time.Now(),
 	}
+	c.lastSeen.Store(time.Now().UnixNano())
 	d.conns.Store(key, c)
 
 	d.sendPacket(dstIP, dstPort, srcIP, srcPort, c.seq, c.ack, synFlag|ackFlag, nil)
@@ -502,7 +509,8 @@ func (d *Device) StartCleanup() {
 				now := time.Now()
 				d.conns.Range(func(k, v interface{}) bool {
 					c := v.(*connection)
-					if now.Sub(c.lastSeen) > 5*time.Minute {
+					lastSeen := time.Unix(0, c.lastSeen.Load())
+					if now.Sub(lastSeen) > 5*time.Minute {
 						d.closeConnection(c, c.key)
 					}
 					return true
