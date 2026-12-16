@@ -102,7 +102,7 @@ while IFS='|' read -r label arch goarch goarm gomips binary_name; do
 
   tar -czf "$pkg/control.tar.gz" -C "$control" .
   tar -czf "$pkg/data.tar.gz" -C "$data" .
-  name="onenetshare-hotspot-proxy_1.1.0-1_${arch}.ipk"
+  name="onenetshare-hotspot-proxy_1.1.1-1_${arch}.ipk"
   rm -f "$OUT_DIR/$name"
   (cd "$pkg" && ar rc "$OUT_DIR/$name" debian-binary control.tar.gz data.tar.gz)
   ar t "$OUT_DIR/$name" > /dev/null
