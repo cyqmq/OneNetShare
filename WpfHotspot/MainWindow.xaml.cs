@@ -49,5 +49,10 @@ namespace WifiHotspot
         {
             _vm.StopHotspot();
         }
+
+        private void Refresh_Click(object sender, RoutedEventArgs e)
+        {
+            _vm.Refresh();
+        }
     }
 }
