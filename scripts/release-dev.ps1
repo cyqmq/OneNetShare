@@ -91,7 +91,7 @@ $notesPath = Join-Path $outDir "RELEASE_NOTES.md"
 $defaultNotes = @"
 # $Tag（dev 测试构建）
 
-- 分支：`dev`（$sha），Windows x86/x64 测试包（proxy + GUI + auth-test + wintun/WinDivert）。
+- 分支：dev（$sha），Windows x86/x64 测试包（proxy + GUI + auth-test + wintun/WinDivert）。
 - 用途：**校园网自动认证 / 代理功能实测**，非稳定发布。
 - 变更：见 [HANDOVER](docs/HANDOVER.md) B.7.x 与本仓库提交历史。
 "@
