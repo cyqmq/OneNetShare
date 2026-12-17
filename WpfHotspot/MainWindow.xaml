@@ -1483,6 +1483,20 @@
                                     </StackPanel>
                                 </Border>
 
+                                <!-- 诊断 / 导出设置 -->
+                                <Border CornerRadius="20" Background="{DynamicResource MaterialDesignCardBackground}" Padding="24,20" Margin="0,0,0,14">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <materialDesign:PackIcon Kind="ClipboardText" Width="24" Height="24" VerticalAlignment="Center" Foreground="#A2BEEB"/>
+                                        <StackPanel Grid.Column="1" Margin="14,0,14,0" VerticalAlignment="Center">
+                                            <TextBlock Text="导出设置 / 诊断" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                            <TextBlock Text="把当前全部开关、端口、DNS、认证配置和系统网络状态（ipconfig /all、DNS、共享、WinDivert）写入文本文件，用于排障。" FontSize="12" Margin="0,5,0,0" Foreground="{DynamicResource MaterialDesignBodyLight}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <Button Grid.Column="2" Content="导出设置" Width="120" Height="38" Padding="14,0" VerticalAlignment="Center"
+                                                Cursor="Hand" Click="ExportDiagnostics_Click" Style="{StaticResource HeroPrimaryButton}" FontSize="13"/>
+                                    </Grid>
+                                </Border>
+
                                 <!-- 卸载 -->
                                 <Border CornerRadius="20" Background="#4A1F1C" Padding="24,20">
                                     <Grid>

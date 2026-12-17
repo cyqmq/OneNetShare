@@ -207,6 +207,102 @@ namespace WifiHotspot
             catch { return ""; }
         }
 
+        // 导出完整设置 + 系统网络诊断（供排障用，用户把内容发回即可定位问题）。
+        // 不导出明文密码（只显示是否设置）。
+        public static string ExportDiagnostics(string path = null)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("=== OneNetShare 设置/诊断导出 ===");
+            sb.AppendLine("时间: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            sb.AppendLine("程序目录: " + AppDomain.CurrentDomain.BaseDirectory);
+            sb.AppendLine();
+            try
+            {
+                var s = Load(path);
+                sb.AppendLine("--- 配置 ---");
+                sb.AppendLine("Enabled(代理): " + s.Enabled);
+                sb.AppendLine("DeviceForge(设备伪造): " + s.DeviceForgeEnabled);
+                sb.AppendLine("Headers(请求头注入): " + s.Headers);
+                sb.AppendLine("Udp: " + s.Udp);
+                sb.AppendLine("Dns(处理): " + s.Dns);
+                sb.AppendLine("DnsEmbedded: " + s.DnsEmbedded);
+                sb.AppendLine("DnsUpstreamServers: " + (string.IsNullOrEmpty(s.DnsUpstreamServers) ? "(空)" : s.DnsUpstreamServers));
+                sb.AppendLine("DnsStripEdns: " + s.DnsStripEdns + " DnsForceTcp: " + s.DnsForceTcp);
+                sb.AppendLine("DnsMinTtl: " + s.DnsMinTtl + " DnsMaxTtl: " + s.DnsMaxTtl);
+                sb.AppendLine("Ntp: " + s.Ntp + " Mdns: " + s.Mdns + " Dhcp: " + s.Dhcp + " Captive: " + s.Captive);
+                sb.AppendLine("AutoStartProxy: " + s.AutoStartProxy);
+                sb.AppendLine("NetworkEnabled(网络层归一化): " + s.NetworkEnabled + " NetworkTTL: " + s.NetworkTTL + " NetworkIPID: " + s.NetworkIPID + " NetworkTCPOptions: " + s.NetworkTCPOptions + " NetworkForward: " + s.NetworkForward);
+                sb.AppendLine("MtuClampEnabled: " + s.MtuClampEnabled + " MssClamp: " + s.MssClamp);
+                sb.AppendLine("TunEnabled(全局TUN): " + s.TunEnabled + " TunIP: " + s.TunIP + " TunGatewayIP: " + s.TunGatewayIP + " TunPrefixLen: " + s.TunPrefixLen + " TunRoute: " + s.TunRoute + " TunUpstreamInterface: " + s.TunUpstreamInterface);
+                sb.AppendLine("Mode: " + s.Mode + " Profile: " + s.Profile + " UAPreset: " + s.UAPreset + " UserAgentOverride: " + s.UserAgentOverride);
+                sb.AppendLine("IPv6Policy: " + s.IPv6Policy + " IPv6GuardEnabled: " + s.IPv6GuardEnabled);
+                sb.AppendLine("PortalBlockEnabled: " + s.PortalBlockEnabled + " PortalPrimaryIP: " + s.PortalPrimaryIP + " PortalSecondaryIP: " + s.PortalSecondaryIP);
+                sb.AppendLine("OutboundGuardEnabled(出站封堵): " + s.OutboundGuardEnabled);
+                sb.AppendLine("OutboundPortsText: " + (string.IsNullOrEmpty(s.OutboundPortsText) ? "(空)" : s.OutboundPortsText));
+                sb.AppendLine("OutboundBlockBroadcast: " + s.OutboundBlockBroadcast + " OutboundBlockMulticast: " + s.OutboundBlockMulticast);
+                sb.AppendLine("MonitorEnabled: " + s.MonitorEnabled + " Ttl: " + s.MonitorTtl + " Ua: " + s.MonitorUa + " Tls: " + s.MonitorTls + " Dns: " + s.MonitorDns);
+                sb.AppendLine("AuthEnabled: " + s.AuthEnabled + " AuthProvider: " + s.AuthProvider + " AuthUsername: " + s.AuthUsername);
+                sb.AppendLine("AuthPassword: " + (string.IsNullOrEmpty(s.AuthPasswordDPAPI) && string.IsNullOrEmpty(s.AuthPassword) ? "(空)" : "(已设置)"));
+                sb.AppendLine("AuthBindInterface: " + s.AuthBindInterface + " AuthDnsAddress: " + s.AuthDnsAddress);
+                sb.AppendLine("AuthDetectionURL: " + s.AuthDetectionURL + " AuthUserAgent: " + s.AuthUserAgent);
+                sb.AppendLine("AuthCheckInterval: " + s.AuthCheckInterval + " AuthRetryInterval: " + s.AuthRetryInterval);
+            }
+            catch (Exception ex) { sb.AppendLine("读取配置失败: " + ex.Message); }
+
+            sb.AppendLine();
+            sb.AppendLine("--- 系统网络 ---");
+            sb.AppendLine("[ipconfig /all]");
+            sb.AppendLine(RunText("ipconfig", "/all"));
+            sb.AppendLine();
+            sb.AppendLine("[netsh interface ipv4 show dnsservers]");
+            sb.AppendLine(RunText("netsh", "interface ipv4 show dnsservers"));
+            sb.AppendLine();
+            sb.AppendLine("[netsh wlan show hostednetwork]");
+            sb.AppendLine(RunText("netsh", "wlan show hostednetwork"));
+            sb.AppendLine();
+            try
+            {
+                sb.AppendLine("[SharedAccess 服务]");
+                sb.AppendLine(RunText("sc", "query sharedaccess"));
+            }
+            catch { }
+            try
+            {
+                var ics = new IcsManager();
+                var sharing = ics.GetSharingAdapters();
+                sb.AppendLine("[ICS 共享适配器] " + (sharing != null && sharing.Count > 0 ? string.Join(", ", sharing.ToArray()) : "(无)"));
+            }
+            catch (Exception ex) { sb.AppendLine("[ICS 共享适配器] 读取失败: " + ex.Message); }
+            try { sb.AppendLine("[WinDivert 驱动] " + (NetworkNormalizer.DriverAvailable() ? "可用" : "不可用")); } catch { }
+
+            return sb.ToString();
+        }
+
+        private static string RunText(string file, string arguments)
+        {
+            try
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo(file, arguments)
+                {
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    StandardOutputEncoding = Encoding.UTF8,
+                    StandardErrorEncoding = Encoding.UTF8
+                };
+                using (var p = System.Diagnostics.Process.Start(psi))
+                {
+                    string output = p.StandardOutput.ReadToEnd();
+                    string err = p.StandardError.ReadToEnd();
+                    if (!p.WaitForExit(8000)) { try { p.Kill(); } catch { } }
+                    string text = (output + "\n" + err).Trim();
+                    return string.IsNullOrEmpty(text) ? "(无输出)" : text;
+                }
+            }
+            catch (Exception ex) { return "执行失败: " + ex.Message; }
+        }
+
         public static Dictionary<string, string> GetUAPresets()
         {
             return new Dictionary<string, string>

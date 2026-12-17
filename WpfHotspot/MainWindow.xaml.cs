@@ -199,6 +199,10 @@ namespace WifiHotspot
         {
             About.OpenDownload();
         }
+        private void ExportDiagnostics_Click(object sender, RoutedEventArgs e)
+        {
+            About.ExportDiagnostics();
+        }
         private void Uninstall_Click(object sender, RoutedEventArgs e)
         {
             MessageBoxResult r = MessageBox.Show(this, "确定卸载 OneNetShare？\n将停止热点/代理/驱动服务并删除程序目录。", "卸载确认", MessageBoxButton.YesNo, MessageBoxImage.Warning);

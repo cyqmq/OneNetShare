@@ -192,6 +192,26 @@ namespace WifiHotspot
             catch { }
         }
 
+        // ---- 导出设置/诊断（供排障） ----
+        public void ExportDiagnostics()
+        {
+            Status = "正在导出设置...";
+            Task.Run(delegate
+            {
+                string result;
+                try
+                {
+                    string text = ProxyConfigManager.ExportDiagnostics();
+                    string file = Path.Combine(Path.GetTempPath(), "OneNetShare-diagnostics.txt");
+                    File.WriteAllText(file, text, Encoding.UTF8);
+                    result = "已导出设置: " + file + "\n（用记事本打开，把内容发我）";
+                }
+                catch (Exception ex) { result = "导出失败: " + ex.Message; }
+                string final = result;
+                Application.Current.Dispatcher.BeginInvoke(new Action(delegate { Status = final; }));
+            });
+        }
+
         // ---- 卸载：停热点 + 停配套模块 + 停 WinDivert 服务 + 杀进程 + 删除目录 ----
         public void Uninstall()
         {
