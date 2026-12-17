@@ -50,6 +50,9 @@ namespace WifiHotspot
         private string[] _forwardUpstreamDns;
         private string _activeUpstreamId;
         private string _activePrivateId;
+        // 程序是否真的调用过 EnableSharing（传统承载网络路径）。移动热点路径不再手动
+        // EnableSharing（TetheringManager 自带 ICS），Stop 时不应误关系统共享。
+        private bool _sharedByProgram;
         private string _icsRefreshMessage;
         private IcsManager.NetworkAdapterInfo _dnsAdapter;
         private IcsManager.AdapterDnsState _dnsRestore;
@@ -1225,6 +1228,7 @@ namespace WifiHotspot
                 {
                     _activeUpstreamId = internetAdapter.Id;
                     _activePrivateId = virtualAdapter.Id;
+                    _sharedByProgram = true;
                 }
                 if (!icsResult.Success)
                 {
@@ -1353,16 +1357,14 @@ namespace WifiHotspot
 
         private HotspotResult StopLegacy()
         {
-            if (!string.IsNullOrEmpty(_activeUpstreamId))
+            // 仅当程序真的 EnableSharing 过（传统承载网络路径）才 DisableSharing；
+            // 移动热点路径由系统（TetheringManager）管理共享，停移动热点后系统自动关闭，
+            // 程序不应重复 DisableSharing（避免误关其他网卡共享）。
+            if (_sharedByProgram && !string.IsNullOrEmpty(_activeUpstreamId))
                 _ics.DisableSharing(_activeUpstreamId);
-            else
-            {
-                var adapters = _ics.GetSharingAdapters();
-                foreach (var id in adapters)
-                    _ics.DisableSharing(id);
-            }
             _activeUpstreamId = null;
             _activePrivateId = null;
+            _sharedByProgram = false;
             RestoreWiredUpstreamDns();
 
             var r = RunCommand("netsh", "wlan stop hostednetwork");
@@ -1465,30 +1467,27 @@ namespace WifiHotspot
             if (internetAdapter == null)
                 return new HotspotResult { Success = true, Message = string.Empty };
             if (hotspotAdapter == null)
-                return new HotspotResult { Success = false, Message = "未找到移动热点虚拟网卡，无法为客户端下发网关/DNS。" };
+                return new HotspotResult { Success = false, Message = "未找到移动热点虚拟网卡，客户端 DHCP 可能不完整。" };
 
-            // EnableSharing 前保存上游 DNS：ICS 启用共享时可能把公共侧（上游）DNS 覆盖为
-            // 0.0.0.0 或热点 IP，导致电脑自身新解析失败（用户实测：开热点后 cn.bing.com 找不到
-            // 服务器 IP，但已有长连接 steam/微信仍通——纯 DNS 层被破坏）。
-            var savedDns = IcsManager.GetDnsState(internetAdapter);
-
-            var icsResult = _ics.EnableSharing(internetAdapter.Id, hotspotAdapter.Id);
-            if (icsResult.Success)
-            {
-                _activeUpstreamId = internetAdapter.Id;
-                _activePrivateId = hotspotAdapter.Id;
-                // EnableSharing 后立即恢复上游 DNS 为有效校园 DNS（用共享前保存的值）：
-                // - 电脑自身解析保持校园 DNS，绝不断网（此前把上游 DNS 改成热点 IP 是断网主因）
-                // - ICS 读到显式校园 DNS 后传播给客户端 DHCP 租约（手机拿到校园 DNS 而非 0.0.0.0）
-                var dns = EnsureWiredUpstreamDns(internetAdapter, savedDns);
-                string msg = "ICS 共享已启用（" + internetAdapter.Name + " → " + hotspotAdapter.Name + "）";
-                if (dns != null && !string.IsNullOrEmpty(dns.Message))
-                    msg += "\n" + dns.Message;
-                return new HotspotResult { Success = true, Message = msg };
-            }
-            return new HotspotResult { Success = false, Message = "ICS 共享设置失败: " + icsResult.Message +
-                "\nICS 负责给手机下发网关与 DNS；未成功时客户端 DHCP 租约不完整。" +
-                "\n请到 控制面板 → 网络连接 → 右键当前上网网卡 → 属性 → 共享 中手动勾选共享。" };
+            // Windows 移动热点（NetworkOperatorTetheringManager）自带 ICS/NAT + DHCP，
+            // 由系统「设置 → 网络和 Internet → 移动热点 → 共享连接」决定共享哪个上网网卡。
+            // 程序【不再】手动 EnableSharing：重复调用会破坏系统自带 ICS——用户实测手机
+            // DHCP 子网掩码/DNS=0.0.0.0、上游 DNS 超时（电脑断网）。仅检查共享状态并提示。
+            _activeUpstreamId = internetAdapter.Id;
+            _activePrivateId = hotspotAdapter.Id;
+            // 不再手动 EnableSharing：Windows 移动热点（TetheringManager）自带 ICS。
+            _sharedByProgram = false;
+            string msg;
+            var sharing = _ics.GetSharingAdapters();
+            if (sharing != null && sharing.Contains(internetAdapter.Id))
+                msg = "系统已配置 ICS 共享（" + internetAdapter.Name + " → " + hotspotAdapter.Name + "），复用现有配置（不再重复启用）。";
+            else if (sharing != null && sharing.Count > 0)
+                msg = "系统已共享网卡: " + string.Join(", ", sharing.ToArray()) +
+                      "；如手机 DHCP 仍异常，请到 设置→网络和 Internet→移动热点 把共享连接选为「" + internetAdapter.Name + "」。";
+            else
+                msg = "未检测到系统 ICS 共享；Windows 移动热点自带 DHCP（不依赖程序）。" +
+                      "如手机拿不到 IP/DNS，请到 设置→网络和 Internet→移动热点 把共享连接选为「" + internetAdapter.Name + "」。";
+            return new HotspotResult { Success = true, Message = msg };
         }
 
         // 校园网认证（CCTP）在热点启动后才完成，此时上游 DHCP DNS 才真正生效。
