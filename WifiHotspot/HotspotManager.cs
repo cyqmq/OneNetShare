@@ -48,12 +48,16 @@ namespace WifiHotspot
         private readonly IcsManager _ics = new IcsManager();
         private string _activeUpstreamId;
         private string _activePrivateId;
+        private string _icsRefreshMessage;
         private IcsManager.NetworkAdapterInfo _dnsAdapter;
         private IcsManager.AdapterDnsState _dnsRestore;
         private static int _wlanServiceTouched;
         private static int _wirelessRadioTouched;
         private const string WirelessClassKey = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}";
         private const string SoftwareRadioOffValue = "SoftwareRadioOff";
+
+        // 认证后 ICS 重配结果（校园网场景），供监控页/仪表盘显示。
+        public string IcsRefreshMessage { get { return _icsRefreshMessage ?? string.Empty; } }
 
         public static bool IsAdministrator()
         {
@@ -996,6 +1000,9 @@ namespace WifiHotspot
                         modern.Message += "\n" + ics.Message;
                     else if (!ics.Success)
                         modern.Message += "\n" + ics.Message;
+                    // 校园网认证需要时间：延迟重配 ICS，让认证后的上游 DNS 传播给手机。
+                    if (internetAdapter != null && hotspot != null)
+                        ScheduleIcsRefresh(internetAdapter, hotspot);
                     return modern;
                 }
                 string hint = string.IsNullOrWhiteSpace(modern.Message) || modern.Message.IndexOf("配置文件", StringComparison.OrdinalIgnoreCase) >= 0
@@ -1104,6 +1111,8 @@ namespace WifiHotspot
                         modern.Message += "\n" + ics.Message;
                     else if (!string.IsNullOrEmpty(ics.Message))
                         modern.Message += "\n" + ics.Message;
+                    // 校园网认证需要时间：延迟重配 ICS，让认证后的上游 DNS 传播给手机。
+                    ScheduleIcsRefresh(wiredAdapter, hotspot);
                     return modern;
                 }
                 return new HotspotResult
@@ -1437,6 +1446,47 @@ namespace WifiHotspot
             return new HotspotResult { Success = false, Message = "ICS 共享设置失败: " + icsResult.Message +
                 "\nICS 负责给手机下发网关与 DNS；未成功时客户端 DHCP 租约不完整。" +
                 "\n请到 控制面板 → 网络连接 → 右键当前上网网卡 → 属性 → 共享 中手动勾选共享。" };
+        }
+
+        // 校园网认证（CCTP）在热点启动后才完成，此时上游 DHCP DNS 才真正生效。
+        // ICS 启动时读取的上游 DNS 可能为空（认证前），客户端 DHCP 租约 DNS=0.0.0.0。
+        // 延迟重配：重新下发上游 DNS + 关闭再重开 ICS 共享，强制 ICS 读取认证后的上游 DNS，
+        // 让手机重新获取租约时拿到有效 DNS（正常网络无认证，ICS 启动即读到有效 DNS，无需重配）。
+        private void ScheduleIcsRefresh(IcsManager.NetworkAdapterInfo upstream, IcsManager.NetworkAdapterInfo hotspot, int delayMs = 25000)
+        {
+            var thread = new Thread(delegate()
+            {
+                try
+                {
+                    Thread.Sleep(delayMs);
+                    if (upstream == null || hotspot == null) return;
+                    // 热点已停止（Stop 时清空 _activeUpstreamId），跳过重配避免干扰。
+                    if (!string.Equals(_activeUpstreamId, upstream.Id, StringComparison.OrdinalIgnoreCase))
+                        return;
+
+                    var dns = EnsureWiredUpstreamDns(upstream);
+                    string icsMsg;
+                    // 重启 ICS 服务，强制 ICS 重新读取公共侧（上游）DNS。
+                    // 校园网认证后上游 DHCP DNS 才有效；不重启服务时 ICS 可能仍用启动时读到的空 DNS。
+                    RunCommand("sc", "stop sharedaccess");
+                    Thread.Sleep(1500);
+                    RunCommand("sc", "start sharedaccess");
+                    Thread.Sleep(3000);
+                    try
+                    {
+                        if (!string.IsNullOrEmpty(_activeUpstreamId))
+                            _ics.DisableSharing(_activeUpstreamId);
+                    }
+                    catch { }
+                    Thread.Sleep(1500);
+                    var ics = EnsureMobileHotspotSharing(upstream, hotspot);
+                    icsMsg = ics.Message;
+                    _icsRefreshMessage = "认证后 ICS 重配:\n" + dns.Message + "\n" + icsMsg;
+                }
+                catch { }
+            });
+            thread.IsBackground = true;
+            thread.Start();
         }
 
         public List<string> GetConnectedClients()
