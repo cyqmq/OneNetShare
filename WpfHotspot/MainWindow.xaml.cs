@@ -13,6 +13,7 @@ namespace WifiHotspot
         public DashboardViewModel Dash { get; private set; }
         public ConfigViewModel Config { get; private set; }
         public FeatureSwitchViewModel Feat { get; private set; }
+        public SettingsViewModel S { get; private set; }
         private readonly DispatcherTimer _timer;
         private readonly List<Button> _navButtons = new List<Button>();
 
@@ -22,6 +23,7 @@ namespace WifiHotspot
             Dash = new DashboardViewModel();
             Config = new ConfigViewModel();
             Feat = new FeatureSwitchViewModel();
+            S = new SettingsViewModel();
             Dash.Config = Config;
             DataContext = this;
 
@@ -33,6 +35,7 @@ namespace WifiHotspot
             Loaded += delegate
             {
                 PasswordInput.Password = Config.Password ?? "";
+                AuthPasswordInput.Password = S.AuthPassword ?? "";
                 Dash.Refresh();
                 Config.RefreshAdapters();
                 _timer.Start();
@@ -52,11 +55,13 @@ namespace WifiHotspot
             PageDashboard.Visibility = key == "dashboard" ? Visibility.Visible : Visibility.Collapsed;
             PageConfig.Visibility = key == "config" ? Visibility.Visible : Visibility.Collapsed;
             PageFeatures.Visibility = key == "features" ? Visibility.Visible : Visibility.Collapsed;
-            bool known = key == "dashboard" || key == "config" || key == "features";
+            PageSettings.Visibility = key == "proxy" ? Visibility.Visible : Visibility.Collapsed;
+            bool known = key == "dashboard" || key == "config" || key == "features" || key == "proxy";
             PagePlaceholder.Visibility = known ? Visibility.Collapsed : Visibility.Visible;
             if (PagePlaceholder.Visibility == Visibility.Visible)
                 PlaceholderTitle.Text = "「" + PlaceholderTitleFor(key) + "」待迁移";
             if (key == "features") Feat.Load();
+            if (key == "proxy") { S.Load(); AuthPasswordInput.Password = S.AuthPassword ?? ""; }
             foreach (Button b in _navButtons)
             {
                 bool sel = (string)b.Tag == key;
@@ -114,6 +119,28 @@ namespace WifiHotspot
         private void SaveFeatures_Click(object sender, RoutedEventArgs e)
         {
             Feat.Save(Config);
+        }
+
+        // ---- 设置页 ----
+        private void AuthPassword_PasswordChanged(object sender, RoutedEventArgs e)
+        {
+            S.AuthPassword = AuthPasswordInput.Password;
+        }
+        private void SaveSettings_Click(object sender, RoutedEventArgs e)
+        {
+            S.Save(false);
+        }
+        private void SaveRestart_Click(object sender, RoutedEventArgs e)
+        {
+            S.Save(true);
+        }
+        private void ToggleProxy_Click(object sender, RoutedEventArgs e)
+        {
+            S.ToggleProxy();
+        }
+        private void ToggleNetwork_Click(object sender, RoutedEventArgs e)
+        {
+            S.ToggleNetwork();
         }
     }
 }

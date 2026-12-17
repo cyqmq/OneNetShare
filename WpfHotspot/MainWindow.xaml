@@ -2,12 +2,14 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+        xmlns:local="clr-namespace:WifiHotspot"
         Title="OneNetShare 控制台" Height="780" Width="1360"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="CanResize"
         FontFamily="Microsoft YaHei UI">
     <Window.Resources>
+        <local:InvertBoolConverter x:Key="BoolToInverse"/>
         <!-- 主按钮：冰蓝底 + 深字（与 Hero 同色系） -->
         <Style x:Key="HeroPrimaryButton" TargetType="Button">
             <Setter Property="Background" Value="#B8D4FF"/><Setter Property="Foreground" Value="#142D4C"/>
@@ -80,6 +82,46 @@
             <Setter Property="Margin" Value="0,4,0,0"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="MaxWidth" Value="300"/>
+        </Style>
+        <!-- 设置页：卡片 / 输入标签 / 圆角输入容器 -->
+        <Style x:Key="SettingsCard" TargetType="Border">
+            <Setter Property="CornerRadius" Value="16"/>
+            <Setter Property="Background" Value="{DynamicResource MaterialDesignCardBackground}"/>
+            <Setter Property="Padding" Value="20,16"/>
+            <Setter Property="Margin" Value="0,0,14,14"/>
+        </Style>
+        <Style x:Key="SetLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{DynamicResource MaterialDesignBodyLight}"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="SetTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource MaterialDesignBody}"/>
+        </Style>
+        <Style x:Key="SetGroup" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Margin" Value="2,12,0,12"/>
+            <Setter Property="Foreground" Value="{DynamicResource MaterialDesignBody}"/>
+        </Style>
+        <!-- 圆角输入框（TextBox 放入 Border） -->
+        <Style x:Key="RoundedInput" TargetType="Border">
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Background" Value="{DynamicResource MaterialDesignTextFieldBoxBackground}"/>
+            <Setter Property="Padding" Value="10,8"/>
+        </Style>
+        <!-- 圆角下拉框 -->
+        <Style x:Key="RoundedCombo" TargetType="ComboBox">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Background" Value="{DynamicResource MaterialDesignTextFieldBoxBackground}"/>
+            <Setter Property="Foreground" Value="{DynamicResource MaterialDesignBody}"/>
+            <Setter Property="MinHeight" Value="34"/>
+        </Style>
+        <Style x:Key="SettingsToggle" TargetType="ToggleButton" BasedOn="{StaticResource MaterialDesignSwitchToggleButton}">
+            <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
     </Window.Resources>
 
@@ -412,6 +454,557 @@
                             </StackPanel>
                         </StackPanel>
                     </ScrollViewer>
+                </Grid>
+
+                <!-- 设置页 -->
+                <Grid x:Name="PageSettings" Visibility="Collapsed">
+                    <Grid Margin="32,8,32,20">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="设置" FontSize="20" FontWeight="Bold" Margin="2,8,0,14" Foreground="{DynamicResource MaterialDesignBody}"/>
+                        <TabControl Grid.Row="1" Background="Transparent" BorderThickness="0"
+                                    Foreground="{DynamicResource MaterialDesignBody}">
+                            <!-- Tab: 代理 -->
+                            <TabItem Header="代理">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,10,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="运行模式: forward (Windows)" Style="{StaticResource SetGroup}" Margin="2,4,0,10"/>
+                                        <UniformGrid Columns="2">
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SetLabel}" Text="默认设备指纹"/>
+                                                    <ComboBox Style="{StaticResource RoundedCombo}" ItemsSource="{Binding S.Profiles}" SelectedItem="{Binding S.SelectedProfile}"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SetLabel}" Text="UA 预设"/>
+                                                    <ComboBox Style="{StaticResource RoundedCombo}" ItemsSource="{Binding S.UAPresets}"
+                                                              DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding S.SelectedUAPresetKey}"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="HTTP 代理与 Header 改写总开关"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="启用后代理进程随热点接管认证流量"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.ProxyEnabled}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="设备伪装模块总开关"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="伪装终端 UA / 设备指纹"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.DeviceForge}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="HTTP Header 指纹统一"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="统一 Header 顺序与大小写"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.Headers}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="Captive 门户检测处理"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="处理 Captive Portal 探测"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.Captive}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="随热点自动启动/停止代理"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="热点启动时自动拉起代理进程"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.AutoStart}"/>
+                                                </Grid>
+                                            </Border>
+                                        </UniformGrid>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </TabItem>
+                            <!-- Tab: 网络层 -->
+                            <TabItem Header="网络层">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,10,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="协议规范化" Style="{StaticResource SetGroup}" Margin="2,4,0,10"/>
+                                        <UniformGrid Columns="2">
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="UDP 会话重建 (需开启 Wintun)"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="重建 UDP 会话避免源端口暴露"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.Udp}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="DNS 规范化 (需开启 Wintun)"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="规范化 DNS 查询与响应"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.Dns}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SetLabel}" Text="上游 DNS"/>
+                                                    <Border Style="{StaticResource RoundedInput}">
+                                                        <TextBox Text="{Binding S.DnsServers, UpdateSourceTrigger=PropertyChanged}" Background="Transparent" BorderThickness="0" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SetLabel}" Text="DNS TTL 范围 (min - max)"/>
+                                                    <UniformGrid Columns="2">
+                                                        <Border Style="{StaticResource RoundedInput}" Margin="0,0,8,0">
+                                                            <TextBox Text="{Binding S.DnsMinTtl, UpdateSourceTrigger=PropertyChanged}" Background="Transparent" BorderThickness="0" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                                        </Border>
+                                                        <Border Style="{StaticResource RoundedInput}">
+                                                            <TextBox Text="{Binding S.DnsMaxTtl, UpdateSourceTrigger=PropertyChanged}" Background="Transparent" BorderThickness="0" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                                        </Border>
+                                                    </UniformGrid>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="去 EDNS"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="剥离 DNS EDNS0 扩展"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.DnsStripEdns}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="强制 DNS TCP"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="强制 DNS 走 TCP"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.DnsForceTcp}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="NTP 规范化 (需开启 Wintun)"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="规范化 NTP 时间同步"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.Ntp}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="mDNS 伪造 (需开启 Wintun)"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="伪造 mDNS 响应"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.Mdns}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="DHCP 伪造 (需开启 Wintun)"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="伪造 DHCP 响应"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.Dhcp}"/>
+                                                </Grid>
+                                            </Border>
+                                        </UniformGrid>
+
+                                        <TextBlock Text="WinDivert 网络层归一化" Style="{StaticResource SetGroup}"/>
+                                        <UniformGrid Columns="2">
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="网络层指纹归一化 (WinDivert)"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="TTL / IPID / TCP 选项归一化"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.NetworkEnabled}"
+                                                                  IsEnabled="{Binding S.TunEnabled, Converter={StaticResource BoolToInverse}}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SetLabel}" Text="强制 TTL"/>
+                                                    <Border Style="{StaticResource RoundedInput}">
+                                                        <TextBox Text="{Binding S.TTL, UpdateSourceTrigger=PropertyChanged}" Background="Transparent" BorderThickness="0" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="IPID 归一化"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="序列号随机化"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.NetworkIPID}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="TCP SYN 选项归一化"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="统一 SYN 选项"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.NetworkTCPOptions}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="同时接管转发流量"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="转发流量一并归一化"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.NetworkForward}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="MTU/MSS 钳制 (自动降级)"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="网站握手异常时开启"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.MtuClamp}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SetLabel}" Text="MSS 钳制值"/>
+                                                    <Border Style="{StaticResource RoundedInput}">
+                                                        <TextBox Text="{Binding S.MssClamp, UpdateSourceTrigger=PropertyChanged}" Background="Transparent" BorderThickness="0" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Border>
+                                        </UniformGrid>
+
+                                        <TextBlock Text="全局 TUN 接管" Style="{StaticResource SetGroup}"/>
+                                        <UniformGrid Columns="2">
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="全局 TUN 接管 (Wintun)"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="TUN 接管全局流量，网络层归一化自动关闭"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.TunEnabled}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="接管默认路由与 DNS"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="TUN 模式路由接管"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.TunRoute}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SetLabel}" Text="虚拟网卡"/>
+                                                    <Border Style="{StaticResource RoundedInput}">
+                                                        <TextBox Text="{Binding S.TunAdapter, UpdateSourceTrigger=PropertyChanged}" Background="Transparent" BorderThickness="0" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SetLabel}" Text="出口网卡"/>
+                                                    <ComboBox Style="{StaticResource RoundedCombo}" ItemsSource="{Binding S.UpstreamInterfaces}" SelectedItem="{Binding S.SelectedUpstream}"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SetLabel}" Text="TUN IP"/>
+                                                    <Border Style="{StaticResource RoundedInput}">
+                                                        <TextBox Text="{Binding S.TunIP, UpdateSourceTrigger=PropertyChanged}" Background="Transparent" BorderThickness="0" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SetLabel}" Text="网关"/>
+                                                    <Border Style="{StaticResource RoundedInput}">
+                                                        <TextBox Text="{Binding S.TunGateway, UpdateSourceTrigger=PropertyChanged}" Background="Transparent" BorderThickness="0" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SetLabel}" Text="前缀长度"/>
+                                                    <Border Style="{StaticResource RoundedInput}">
+                                                        <TextBox Text="{Binding S.Prefix, UpdateSourceTrigger=PropertyChanged}" Background="Transparent" BorderThickness="0" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Border>
+                                        </UniformGrid>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </TabItem>
+                            <!-- Tab: 安全 -->
+                            <TabItem Header="安全">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,10,0,0">
+                                    <StackPanel>
+                                        <UniformGrid Columns="2">
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="启用 IPv6 转发封禁"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="封禁 IPv6 转发，避免双栈泄漏"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.IPv6GuardEnabled}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SetLabel}" Text="IPv6 策略"/>
+                                                    <ComboBox Style="{StaticResource RoundedCombo}" ItemsSource="{Binding S.IPv6Policies}"
+                                                              DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding S.SelectedIPv6PolicyKey}"
+                                                              IsEnabled="{Binding S.IPv6GuardEnabled}"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="封堵认证门户主/备 IP"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="禁手机后台弹窗劫持"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.PortalBlockEnabled}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SetLabel}" Text="门户主 IP"/>
+                                                    <Border Style="{StaticResource RoundedInput}">
+                                                        <TextBox Text="{Binding S.PortalPrimary, UpdateSourceTrigger=PropertyChanged}" Background="Transparent" BorderThickness="0" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SetLabel}" Text="门户备 IP"/>
+                                                    <Border Style="{StaticResource RoundedInput}">
+                                                        <TextBox Text="{Binding S.PortalSecondary, UpdateSourceTrigger=PropertyChanged}" Background="Transparent" BorderThickness="0" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="内嵌 DNS 服务+缓存"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="手机查询→缓存→物理网卡 DNS"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.DnsEmbedded}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="启用出站封堵"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="QUIC/组播/DoT/LLMNR/WS-D"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.OutboundGuardEnabled}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SetLabel}" Text="出站端口"/>
+                                                    <Border Style="{StaticResource RoundedInput}">
+                                                        <TextBox Text="{Binding S.OutboundPorts, UpdateSourceTrigger=PropertyChanged}" Background="Transparent" BorderThickness="0" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Border>
+                                        </UniformGrid>
+                                        <TextBlock Text="HTTPS 当前是 TCP 透传，不做 MITM；STUN 仅转发 UDP。内嵌 DNS 在 TUN / redirect 的 UDP:53 拦截路径生效。" 
+                                                   FontSize="11" Foreground="{DynamicResource MaterialDesignBodyLight}" Margin="2,4,0,8" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </TabItem>
+                            <!-- Tab: 监控 -->
+                            <TabItem Header="监控">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,10,0,0">
+                                    <StackPanel>
+                                        <UniformGrid Columns="2">
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="核心监控总开关"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="启用后子项可单独控制"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.MonitorEnabled}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="TTL 跳数变化 (WinDivert sniff)"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="被动嗅探，不改包"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.MonitorTtl}"
+                                                                  IsEnabled="{Binding S.MonitorEnabled}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="HTTP UA 记录/分析"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="记录客户端 UA"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.MonitorUa}"
+                                                                  IsEnabled="{Binding S.MonitorEnabled}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="TLS SNI/JA3 记录"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="被动记录 ClientHello"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.MonitorTls}"
+                                                                  IsEnabled="{Binding S.MonitorEnabled}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="UDP:53 到达/转发验证"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="校验 DNS 是否转发"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.MonitorDns}"
+                                                                  IsEnabled="{Binding S.MonitorEnabled}"/>
+                                                </Grid>
+                                            </Border>
+                                        </UniformGrid>
+                                        <TextBlock Text="WebRTC 本地 IP 防泄漏 / STUN MESSAGE-INTEGRITY 重算 / TLS JA3/JA4 统一：未实现（后续版本）。"
+                                                   FontSize="11" Foreground="{DynamicResource MaterialDesignBodyLight}" Margin="2,4,0,0" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </TabItem>
+                            <!-- Tab: 认证 -->
+                            <TabItem Header="认证">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,10,0,0">
+                                    <StackPanel>
+                                        <UniformGrid Columns="2">
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource SetTitle}" Text="启用校园网自动认证"/>
+                                                        <TextBlock Style="{StaticResource ToggleSub}" Text="广东天翼 CCTP 客户端协议 (esurfing)"/>
+                                                    </StackPanel>
+                                                    <ToggleButton Grid.Column="1" Style="{StaticResource SettingsToggle}" IsChecked="{Binding S.AuthEnabled}"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SetLabel}" Text="协议插件"/>
+                                                    <Border Style="{StaticResource RoundedInput}">
+                                                        <TextBox Text="{Binding S.AuthProvider, UpdateSourceTrigger=PropertyChanged}" Background="Transparent" BorderThickness="0" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SetLabel}" Text="用户名"/>
+                                                    <Border Style="{StaticResource RoundedInput}">
+                                                        <TextBox Text="{Binding S.AuthUsername, UpdateSourceTrigger=PropertyChanged}" Background="Transparent" BorderThickness="0" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SetLabel}" Text="密码 (DPAPI 加密存储)"/>
+                                                    <Border Style="{StaticResource RoundedInput}">
+                                                        <PasswordBox x:Name="AuthPasswordInput" PasswordChanged="AuthPassword_PasswordChanged" MaxLength="128"
+                                                                     Background="Transparent" BorderThickness="0" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SetLabel}" Text="绑定网卡"/>
+                                                    <Border Style="{StaticResource RoundedInput}">
+                                                        <TextBox Text="{Binding S.AuthBind, UpdateSourceTrigger=PropertyChanged}" Background="Transparent" BorderThickness="0" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SetLabel}" Text="探测 URL"/>
+                                                    <Border Style="{StaticResource RoundedInput}">
+                                                        <TextBox Text="{Binding S.AuthDetect, UpdateSourceTrigger=PropertyChanged}" Background="Transparent" BorderThickness="0" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource SettingsCard}">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource SetLabel}" Text="User-Agent"/>
+                                                    <Border Style="{StaticResource RoundedInput}">
+                                                        <TextBox Text="{Binding S.AuthUA, UpdateSourceTrigger=PropertyChanged}" Background="Transparent" BorderThickness="0" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Border>
+                                        </UniformGrid>
+                                        <TextBlock Text="密码经 DPAPI 加密存 config.json；认证实测 WiFi + 有线均成功。"
+                                                   FontSize="11" Foreground="{DynamicResource MaterialDesignBodyLight}" Margin="2,4,0,8" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </TabItem>
+                        </TabControl>
+                        <Grid Grid.Row="2" Margin="0,14,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="保存并重启代理" Width="150" Height="40" Margin="0,0,10,0" Padding="14,0" Cursor="Hand" Click="SaveRestart_Click" Style="{StaticResource HeroPrimaryButton}"/>
+                                <Button Content="仅保存" Width="110" Height="40" Margin="0,0,10,0" Padding="14,0" Cursor="Hand" Click="SaveSettings_Click" Style="{StaticResource HeroSecondaryButton}"/>
+                                <Button Content="启动/停止代理" Width="130" Height="40" Margin="0,0,10,0" Padding="14,0" Cursor="Hand" Click="ToggleProxy_Click" Style="{StaticResource HeroSecondaryButton}"/>
+                                <Button Content="启动/停止网络层" Width="130" Height="40" Padding="14,0" Cursor="Hand" Click="ToggleNetwork_Click" Style="{StaticResource HeroSecondaryButton}"/>
+                            </StackPanel>
+                            <TextBlock Grid.Column="1" Text="{Binding S.Status}" FontSize="12" VerticalAlignment="Center" Margin="16,0,0,0"
+                                       Foreground="{DynamicResource MaterialDesignBodyLight}" TextWrapping="Wrap" MaxWidth="600"/>
+                        </Grid>
+                    </Grid>
                 </Grid>
 
                 <!-- 占位页 -->
