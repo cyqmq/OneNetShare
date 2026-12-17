@@ -1023,12 +1023,13 @@ namespace WifiHotspot
             return StartLegacy(internetAdapter, ssid, password);
         }
 
-        private HotspotResult EnsureWiredUpstreamDns(IcsManager.NetworkAdapterInfo adapter)
+        private HotspotResult EnsureWiredUpstreamDns(IcsManager.NetworkAdapterInfo adapter, IcsManager.AdapterDnsState savedState = null)
         {
             _dnsAdapter = null;
             _dnsRestore = null;
-            var state = IcsManager.GetDnsState(adapter);
+            var state = savedState ?? IcsManager.GetDnsState(adapter);
             var servers = new List<string>();
+            // 1) 用户配置的 DnsUpstreamServers 最优先（明确指定校园 DNS）。
             try
             {
                 string configured = ProxyConfigManager.Load().DnsUpstreamServers;
@@ -1044,7 +1045,24 @@ namespace WifiHotspot
             catch
             {
             }
-            if (servers.Count == 0) servers.AddRange(state.Servers);
+            // 2) 其次当前/共享前保存的网卡 DNS，过滤无效值：
+            //    0.0.0.0（ICS 未传播）、127.x（回环）、192.168.137.x（热点私有网段，此前误设为热点 IP 的残留）。
+            if (servers.Count == 0 && state.Servers != null)
+            {
+                foreach (string s in state.Servers)
+                {
+                    if (string.IsNullOrEmpty(s)) continue;
+                    System.Net.IPAddress ip;
+                    if (!System.Net.IPAddress.TryParse(s.Trim(), out ip)) continue;
+                    if (ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
+                    byte[] b = ip.GetAddressBytes();
+                    if (b[0] == 0 || b[0] == 127) continue;
+                    if (b[0] == 192 && b[1] == 168 && b[2] == 137) continue;
+                    string value = ip.ToString();
+                    if (!servers.Contains(value)) servers.Add(value);
+                    if (servers.Count == 3) break;
+                }
+            }
             if (servers.Count == 0) servers.Add("1.1.1.1");
 
             bool unchanged = state.Servers.Count == servers.Count;
@@ -1060,14 +1078,14 @@ namespace WifiHotspot
                 }
             }
             if (unchanged)
-                return new HotspotResult { Success = true, Message = "有线入口 DNS 就绪: " + string.Join(", ", servers.ToArray()) };
+                return new HotspotResult { Success = true, Message = "上游 DNS 就绪: " + string.Join(", ", servers.ToArray()) };
 
             var result = IcsManager.SetDnsServers(adapter, servers);
             if (result.Success)
             {
                 _dnsAdapter = adapter;
                 _dnsRestore = state;
-                result.Message = "已将上游 DNS 下发到有线入口 " + adapter.Name + ": " + string.Join(", ", servers.ToArray()) + "；停止热点后自动恢复。";
+                result.Message = "已将上游 DNS 写入 " + adapter.Name + ": " + string.Join(", ", servers.ToArray()) + "；停止热点后自动恢复。";
             }
             return result;
         }
@@ -1441,12 +1459,24 @@ namespace WifiHotspot
             if (hotspotAdapter == null)
                 return new HotspotResult { Success = false, Message = "未找到移动热点虚拟网卡，无法为客户端下发网关/DNS。" };
 
+            // EnableSharing 前保存上游 DNS：ICS 启用共享时可能把公共侧（上游）DNS 覆盖为
+            // 0.0.0.0 或热点 IP，导致电脑自身新解析失败（用户实测：开热点后 cn.bing.com 找不到
+            // 服务器 IP，但已有长连接 steam/微信仍通——纯 DNS 层被破坏）。
+            var savedDns = IcsManager.GetDnsState(internetAdapter);
+
             var icsResult = _ics.EnableSharing(internetAdapter.Id, hotspotAdapter.Id);
             if (icsResult.Success)
             {
                 _activeUpstreamId = internetAdapter.Id;
                 _activePrivateId = hotspotAdapter.Id;
-                return new HotspotResult { Success = true, Message = "ICS 共享已启用（" + internetAdapter.Name + " → " + hotspotAdapter.Name + "）" };
+                // EnableSharing 后立即恢复上游 DNS 为有效校园 DNS（用共享前保存的值）：
+                // - 电脑自身解析保持校园 DNS，绝不断网（此前把上游 DNS 改成热点 IP 是断网主因）
+                // - ICS 读到显式校园 DNS 后传播给客户端 DHCP 租约（手机拿到校园 DNS 而非 0.0.0.0）
+                var dns = EnsureWiredUpstreamDns(internetAdapter, savedDns);
+                string msg = "ICS 共享已启用（" + internetAdapter.Name + " → " + hotspotAdapter.Name + "）";
+                if (dns != null && !string.IsNullOrEmpty(dns.Message))
+                    msg += "\n" + dns.Message;
+                return new HotspotResult { Success = true, Message = msg };
             }
             return new HotspotResult { Success = false, Message = "ICS 共享设置失败: " + icsResult.Message +
                 "\nICS 负责给手机下发网关与 DNS；未成功时客户端 DHCP 租约不完整。" +
