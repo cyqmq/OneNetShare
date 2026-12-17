@@ -12,6 +12,7 @@ namespace WifiHotspot
     {
         public DashboardViewModel Dash { get; private set; }
         public ConfigViewModel Config { get; private set; }
+        public FeatureSwitchViewModel Feat { get; private set; }
         private readonly DispatcherTimer _timer;
         private readonly List<Button> _navButtons = new List<Button>();
 
@@ -20,6 +21,7 @@ namespace WifiHotspot
             InitializeComponent();
             Dash = new DashboardViewModel();
             Config = new ConfigViewModel();
+            Feat = new FeatureSwitchViewModel();
             Dash.Config = Config;
             DataContext = this;
 
@@ -49,9 +51,12 @@ namespace WifiHotspot
         {
             PageDashboard.Visibility = key == "dashboard" ? Visibility.Visible : Visibility.Collapsed;
             PageConfig.Visibility = key == "config" ? Visibility.Visible : Visibility.Collapsed;
-            PagePlaceholder.Visibility = (key == "dashboard" || key == "config") ? Visibility.Collapsed : Visibility.Visible;
+            PageFeatures.Visibility = key == "features" ? Visibility.Visible : Visibility.Collapsed;
+            bool known = key == "dashboard" || key == "config" || key == "features";
+            PagePlaceholder.Visibility = known ? Visibility.Collapsed : Visibility.Visible;
             if (PagePlaceholder.Visibility == Visibility.Visible)
                 PlaceholderTitle.Text = "「" + PlaceholderTitleFor(key) + "」待迁移";
+            if (key == "features") Feat.Load();
             foreach (Button b in _navButtons)
             {
                 bool sel = (string)b.Tag == key;
@@ -103,6 +108,12 @@ namespace WifiHotspot
         {
             Config.Save();
             Dash.Refresh();
+        }
+
+        // ---- 功能开关页 ----
+        private void SaveFeatures_Click(object sender, RoutedEventArgs e)
+        {
+            Feat.Save(Config);
         }
     }
 }

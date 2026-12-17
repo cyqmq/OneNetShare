@@ -66,6 +66,21 @@
             <Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="{DynamicResource MaterialDesignBodyLight}"/>
             <Setter Property="Margin" Value="0,0,0,6"/>
         </Style>
+        <!-- 功能开关卡（标题 + 副说明 + 右侧 Switch） -->
+        <Style x:Key="FeatureToggleCard" TargetType="Border">
+            <Setter Property="CornerRadius" Value="16"/>
+            <Setter Property="Background" Value="{DynamicResource MaterialDesignCardBackground}"/>
+            <Setter Property="Padding" Value="20,16"/>
+            <Setter Property="Margin" Value="0,0,14,14"/>
+        </Style>
+        <!-- 开关副说明 -->
+        <Style x:Key="ToggleSub" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Foreground" Value="{DynamicResource MaterialDesignBodyLight}"/>
+            <Setter Property="Margin" Value="0,4,0,0"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="MaxWidth" Value="300"/>
+        </Style>
     </Window.Resources>
 
     <Border CornerRadius="16" Background="{DynamicResource MaterialDesignBackground}"
@@ -254,6 +269,146 @@
                             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                                 <Button Content="保存配置" Width="148" Height="42" Padding="16,0" Cursor="Hand" Click="SaveConfig_Click" Style="{StaticResource HeroPrimaryButton}"/>
                                 <TextBlock Text="{Binding Config.Status}" FontSize="12" VerticalAlignment="Center" Margin="18,0,0,0" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- 功能开关页 -->
+                <Grid x:Name="PageFeatures" Visibility="Collapsed">
+                    <ScrollViewer Margin="32,8,32,28" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="功能开关" FontSize="20" FontWeight="Bold" Margin="2,8,0,18" Foreground="{DynamicResource MaterialDesignBody}"/>
+
+                            <TextBlock Text="核心服务" FontSize="15" FontWeight="Bold" Margin="2,0,0,12" Foreground="{DynamicResource MaterialDesignBody}"/>
+                            <UniformGrid Columns="2">
+                                <Border Style="{StaticResource FeatureToggleCard}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="代理服务" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                            <TextBlock Text="随热点自动启动代理（认证 + 设备伪造）" Style="{StaticResource ToggleSub}"/>
+                                        </StackPanel>
+                                        <ToggleButton Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding Feat.ProxyEnabled}"
+                                                      Style="{StaticResource MaterialDesignSwitchToggleButton}"/>
+                                    </Grid>
+                                </Border>
+                                <Border Style="{StaticResource FeatureToggleCard}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="设备伪造" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                            <TextBlock Text="伪装终端 UA/设备指纹，绕过门户检测" Style="{StaticResource ToggleSub}"/>
+                                        </StackPanel>
+                                        <ToggleButton Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding Feat.DeviceForge}"
+                                                      Style="{StaticResource MaterialDesignSwitchToggleButton}"/>
+                                    </Grid>
+                                </Border>
+                                <Border Style="{StaticResource FeatureToggleCard}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="请求头注入" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                            <TextBlock Text="改写 UA / 附加门户识别头" Style="{StaticResource ToggleSub}"/>
+                                        </StackPanel>
+                                        <ToggleButton Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding Feat.Headers}"
+                                                      Style="{StaticResource MaterialDesignSwitchToggleButton}"/>
+                                    </Grid>
+                                </Border>
+                            </UniformGrid>
+
+                            <TextBlock Text="网络与转发" FontSize="15" FontWeight="Bold" Margin="2,12,0,12" Foreground="{DynamicResource MaterialDesignBody}"/>
+                            <UniformGrid Columns="2">
+                                <Border Style="{StaticResource FeatureToggleCard}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="网络层归一化" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                            <TextBlock Text="WinDivert 转发 / TTL / IPID 归一化" Style="{StaticResource ToggleSub}"/>
+                                        </StackPanel>
+                                        <ToggleButton Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding Feat.NetworkNormalizer}"
+                                                      Style="{StaticResource MaterialDesignSwitchToggleButton}"/>
+                                    </Grid>
+                                </Border>
+                                <Border Style="{StaticResource FeatureToggleCard}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="全局 TUN 模式" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                            <TextBlock Text="TUN 接管全局流量（启用时网络层自动关闭）" Style="{StaticResource ToggleSub}"/>
+                                        </StackPanel>
+                                        <ToggleButton Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding Feat.Tun}"
+                                                      Style="{StaticResource MaterialDesignSwitchToggleButton}"/>
+                                    </Grid>
+                                </Border>
+                            </UniformGrid>
+
+                            <TextBlock Text="安全封堵" FontSize="15" FontWeight="Bold" Margin="2,12,0,12" Foreground="{DynamicResource MaterialDesignBody}"/>
+                            <UniformGrid Columns="2">
+                                <Border Style="{StaticResource FeatureToggleCard}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="IPv6 封禁" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                            <TextBlock Text="封禁 IPv6 转发，避免双栈泄漏" Style="{StaticResource ToggleSub}"/>
+                                        </StackPanel>
+                                        <ToggleButton Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding Feat.IPv6Guard}"
+                                                      Style="{StaticResource MaterialDesignSwitchToggleButton}"/>
+                                    </Grid>
+                                </Border>
+                                <Border Style="{StaticResource FeatureToggleCard}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="Portal 封堵" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                            <TextBlock Text="封堵校园网门户 IP，防弹窗劫持" Style="{StaticResource ToggleSub}"/>
+                                        </StackPanel>
+                                        <ToggleButton Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding Feat.PortalBlock}"
+                                                      Style="{StaticResource MaterialDesignSwitchToggleButton}"/>
+                                    </Grid>
+                                </Border>
+                                <Border Style="{StaticResource FeatureToggleCard}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="出站封堵" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                            <TextBlock Text="封堵局域网内网 / 广播 / 组播出站" Style="{StaticResource ToggleSub}"/>
+                                        </StackPanel>
+                                        <ToggleButton Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding Feat.OutboundGuard}"
+                                                      Style="{StaticResource MaterialDesignSwitchToggleButton}"/>
+                                    </Grid>
+                                </Border>
+                            </UniformGrid>
+
+                            <TextBlock Text="监控与检测" FontSize="15" FontWeight="Bold" Margin="2,12,0,12" Foreground="{DynamicResource MaterialDesignBody}"/>
+                            <UniformGrid Columns="2">
+                                <Border Style="{StaticResource FeatureToggleCard}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="TTL 监控" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                            <TextBlock Text="校验客户端 TTL，检测共享限制" Style="{StaticResource ToggleSub}"/>
+                                        </StackPanel>
+                                        <ToggleButton Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding Feat.MonitorTtl}"
+                                                      Style="{StaticResource MaterialDesignSwitchToggleButton}"/>
+                                    </Grid>
+                                </Border>
+                                <Border Style="{StaticResource FeatureToggleCard}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="DNS 监控" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                            <TextBlock Text="校验 DNS 查询，检测污染与劫持" Style="{StaticResource ToggleSub}"/>
+                                        </StackPanel>
+                                        <ToggleButton Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding Feat.MonitorDns}"
+                                                      Style="{StaticResource MaterialDesignSwitchToggleButton}"/>
+                                    </Grid>
+                                </Border>
+                            </UniformGrid>
+
+                            <StackPanel Orientation="Horizontal" Margin="2,8,0,0">
+                                <Button Content="保存并应用" Width="148" Height="42" Padding="16,0" Cursor="Hand" Click="SaveFeatures_Click" Style="{StaticResource HeroPrimaryButton}"/>
+                                <TextBlock Text="{Binding Feat.Status}" FontSize="12" VerticalAlignment="Center" Margin="18,0,0,0" Foreground="{DynamicResource MaterialDesignBodyLight}" TextWrapping="Wrap" MaxWidth="560"/>
                             </StackPanel>
                         </StackPanel>
                     </ScrollViewer>
