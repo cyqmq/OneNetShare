@@ -1078,6 +1078,26 @@ namespace WifiHotspot
             if (!dns.Success)
                 return new HotspotResult { Success = false, Message = "上游 DNS 下发失败:\n" + dns.Message };
 
+            // 有线拓扑同样优先 Windows 移动热点（Win10/11 承载网络常被禁用）。
+            // 移动热点共享连接由系统「移动热点」设置决定；失败时提示用户选择有线入口作为共享连接。
+            if (MobileHotspotManager.IsAvailable)
+            {
+                var modern = MobileHotspotManager.Start(ssid, password);
+                if (modern.Success)
+                {
+                    modern.Message = "有线入口 → 无线热点 已启动（Windows 移动热点）。\n上行: " + wiredAdapter.Name +
+                                     "\n热点: " + wirelessAdapter.Name + "\n" + dns.Message + "\n" + modern.Message;
+                    return modern;
+                }
+                return new HotspotResult
+                {
+                    Success = false,
+                    Message = "Windows 移动热点启动失败: " + modern.Message +
+                              "\n\n建议: 打开 设置 → 网络和 Internet → 移动热点，确保共享连接选择为「" + wiredAdapter.Name + "」(有线入口)，然后重试。" +
+                              "\n(未回退传统承载网络：当前系统已支持移动热点，netsh hostednetwork 通常被系统禁用。)"
+                };
+            }
+
             var legacy = StartLegacy(wiredAdapter, ssid, password, wirelessAdapter, true);
             if (!legacy.Success)
             {
