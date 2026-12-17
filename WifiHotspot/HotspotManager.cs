@@ -1454,9 +1454,13 @@ namespace WifiHotspot
         }
 
         // 校园网认证（CCTP）在热点启动后才完成，此时上游 DHCP DNS 才真正生效。
-        // ICS 启动时读取的上游 DNS 可能为空（认证前），客户端 DHCP 租约 DNS=0.0.0.0。
-        // 延迟重配：重新下发上游 DNS + 关闭再重开 ICS 共享，强制 ICS 读取认证后的上游 DNS，
-        // 让手机重新获取租约时拿到有效 DNS（正常网络无认证，ICS 启动即读到有效 DNS，无需重配）。
+        // 延迟启动内置 DNS 转发器：监听热点网卡 IP:53，把客户端 DNS 查询转发到上游校园 DNS。
+        // 绕过 Windows 移动热点 ICS 不传播 DNS 的问题（客户端 DHCP 租约 DNS=0.0.0.0）。
+        //
+        // 重要：此处【不】修改上游 DNS、【不】重启 ICS 服务、【不】重配 ICS 共享。
+        // 这些操作会干扰电脑上游连接——把上游 DNS 改成热点 IP 会让电脑自身解析依赖
+        // DnsForwarder，客户端查询淹没时电脑解析超时断网（用户实测：手机连上电脑就断网）。
+        // 电脑自身 DNS 保持校园 DNS 不变，转发器纯旁路监听，绝不影响电脑上网。
         private void ScheduleIcsRefresh(IcsManager.NetworkAdapterInfo upstream, IcsManager.NetworkAdapterInfo hotspot, int delayMs = 25000)
         {
             var thread = new Thread(delegate()
@@ -1465,12 +1469,12 @@ namespace WifiHotspot
                 {
                     Thread.Sleep(delayMs);
                     if (upstream == null || hotspot == null) return;
-                    // 热点已停止（Stop 时清空 _activeUpstreamId），跳过重配避免干扰。
+                    // 热点已停止（Stop 时清空 _activeUpstreamId），跳过避免干扰。
                     if (!string.Equals(_activeUpstreamId, upstream.Id, StringComparison.OrdinalIgnoreCase))
                         return;
 
                     // 1) 保存上游 DNS（校园 DNS，认证后有效），作为 DNS 转发器的上游。
-                    //    优先用户配置的 DnsUpstreamServers，其次当前网卡 DNS，兜底 1.1.1.1/8.8.8.8。
+                    //    优先用户配置的 DnsUpstreamServers，其次当前网卡 DNS（过滤 0.0.0.0），兜底 1.1.1.1/8.8.8.8。
                     var state = IcsManager.GetDnsState(upstream);
                     var upstreamDns = new List<string>();
                     try
@@ -1485,7 +1489,12 @@ namespace WifiHotspot
                         }
                     }
                     catch { }
-                    if (upstreamDns.Count == 0 && state.Servers != null) upstreamDns.AddRange(state.Servers);
+                    if (upstreamDns.Count == 0 && state.Servers != null)
+                    {
+                        foreach (string s in state.Servers)
+                            if (!string.IsNullOrEmpty(s) && s != "0.0.0.0" && !upstreamDns.Contains(s))
+                                upstreamDns.Add(s);
+                    }
                     if (upstreamDns.Count == 0) upstreamDns.Add("1.1.1.1");
                     if (!upstreamDns.Contains("8.8.8.8")) upstreamDns.Add("8.8.8.8");
                     _forwardUpstreamDns = upstreamDns.ToArray();
@@ -1493,41 +1502,21 @@ namespace WifiHotspot
                     // 2) 获取热点网卡 IP（192.168.137.1），作为客户端 DNS。
                     string hotspotIp = GetAdapterIpv4(hotspot);
 
-                    // 3) 设置上游 DNS = 热点网卡 IP，让 ICS 把它传播给客户端。
-                    //    客户端 DHCP 租约 DNS 就会是热点网卡 IP，转发器再转发到校园 DNS。
-                    HotspotResult dnsResult = null;
-                    if (!string.IsNullOrEmpty(hotspotIp))
-                        dnsResult = IcsManager.SetDnsServers(upstream, new List<string> { hotspotIp });
-
-                    // 4) 重启 ICS 服务，强制 ICS 重新读取公共侧（上游）DNS。
-                    RunCommand("sc", "stop sharedaccess");
-                    Thread.Sleep(1500);
-                    RunCommand("sc", "start sharedaccess");
-                    Thread.Sleep(3000);
-
-                    // 5) 重配 ICS 共享（Disable + Enable）。
-                    try
-                    {
-                        if (!string.IsNullOrEmpty(_activeUpstreamId))
-                            _ics.DisableSharing(_activeUpstreamId);
-                    }
-                    catch { }
-                    Thread.Sleep(1500);
-                    var ics = EnsureMobileHotspotSharing(upstream, hotspot);
-
-                    // 6) 启动 DNS 转发器（监听热点网卡 IP:53 → 校园 DNS）。
+                    // 3) 仅启动 DNS 转发器（监听热点网卡 IP:53 → 上游校园 DNS），纯旁路。
                     string fwdMsg = string.Empty;
                     if (!string.IsNullOrEmpty(hotspotIp))
                     {
                         _dnsForwarder.Start(hotspotIp, _forwardUpstreamDns);
                         fwdMsg = _dnsForwarder.IsRunning
                             ? "DNS 转发器已启动: " + hotspotIp + ":53 → " + string.Join(", ", _forwardUpstreamDns)
-                            : "DNS 转发器启动失败（端口 53 被占用或权限不足）";
+                            : "DNS 转发器启动失败: " + _dnsForwarder.LastError;
+                    }
+                    else
+                    {
+                        fwdMsg = "未找到热点网卡 IPv4，无法启动 DNS 转发器";
                     }
 
-                    _icsRefreshMessage = "DNS 转发器 + ICS 重配:\n" + fwdMsg +
-                        (dnsResult != null ? "\n" + dnsResult.Message : string.Empty) +
-                        "\n" + ics.Message;
+                    _icsRefreshMessage = "DNS 转发器:\n" + fwdMsg;
                 }
                 catch { }
             });

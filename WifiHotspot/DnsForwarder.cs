@@ -2,39 +2,55 @@ using System;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace WifiHotspot
 {
     // 内置 DNS 转发器：监听热点网卡 IP:53，把客户端 DNS 查询转发到上游 DNS。
     // 绕过 Windows 移动热点 ICS 不传播 DNS 的问题（客户端 DHCP 租约 DNS=0.0.0.0）。
     // 需要管理员权限绑定 UDP 53（程序以管理员运行）。
+    // 并发处理：收到查询后异步转发，避免单个客户端（如 DNS=0.0.0.0 疯狂重试）阻塞其他客户端/宿主机。
     public class DnsForwarder
     {
-        private readonly object _lock = new object();
+        private readonly object _sendLock = new object();
         private UdpClient _server;
         private string[] _upstream;
         private volatile bool _running;
         private Thread _thread;
         private string _bindAddress;
+        private string _lastError;
 
         public bool IsRunning { get { return _running; } }
         public string BindAddress { get { return _bindAddress ?? string.Empty; } }
+        public string LastError { get { return _lastError ?? string.Empty; } }
 
         public void Start(string bindAddress, string[] upstreamDns)
         {
             Stop();
-            if (string.IsNullOrEmpty(bindAddress)) return;
-            if (upstreamDns == null || upstreamDns.Length == 0) return;
+            _lastError = null;
+            if (string.IsNullOrEmpty(bindAddress)) { _lastError = "绑定地址为空"; return; }
+            if (upstreamDns == null || upstreamDns.Length == 0) { _lastError = "上游 DNS 为空"; return; }
 
             IPAddress ip;
-            if (!IPAddress.TryParse(bindAddress, out ip)) return;
+            if (!IPAddress.TryParse(bindAddress, out ip)) { _lastError = "绑定地址无效: " + bindAddress; return; }
 
-            _bindAddress = bindAddress;
-            _upstream = upstreamDns;
-            _server = new UdpClient(new IPEndPoint(ip, 53));
-            _running = true;
-            _thread = new Thread(Loop) { IsBackground = true, Name = "DnsForwarder" };
-            _thread.Start();
+            try
+            {
+                _bindAddress = bindAddress;
+                _upstream = upstreamDns;
+                _server = new UdpClient(new IPEndPoint(ip, 53));
+                _running = true;
+                _thread = new Thread(Loop) { IsBackground = true, Name = "DnsForwarder" };
+                _thread.Start();
+            }
+            catch (Exception ex)
+            {
+                _lastError = ex.Message;
+                _running = false;
+                try { if (_server != null) _server.Close(); } catch { }
+                _server = null;
+                _bindAddress = null;
+            }
         }
 
         public void Stop()
@@ -52,16 +68,24 @@ namespace WifiHotspot
             {
                 try
                 {
-                    var remote = new IPEndPoint(IPAddress.Any, 0);
-                    byte[] query = _server.Receive(ref remote);
+                    var result = _server.ReceiveAsync().Result;
+                    byte[] query = result.Buffer;
                     if (query == null || query.Length < 12) continue;
-                    byte[] response = Forward(query);
-                    if (response != null)
-                        _server.Send(response, response.Length, remote);
+                    var remote = result.RemoteEndPoint;
+                    // 异步转发，避免阻塞接收线程（单客户端疯狂重试不会淹没其他客户端）。
+                    Task.Run(() =>
+                    {
+                        byte[] response = Forward(query);
+                        if (response == null) return;
+                        lock (_sendLock)
+                        {
+                            try { _server.Send(response, response.Length, remote); } catch { }
+                        }
+                    });
                 }
                 catch
                 {
-                    if (_running) Thread.Sleep(100);
+                    if (_running) Thread.Sleep(50);
                 }
             }
         }
