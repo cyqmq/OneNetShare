@@ -145,6 +145,9 @@
     <Compile Include="..\WifiHotspot\TrafficMonitor.cs">
       <Link>Logic\TrafficMonitor.cs</Link>
     </Compile>
+    <Compile Include="..\WifiHotspot\WinDivertHelper.cs">
+      <Link>Logic\WinDivertHelper.cs</Link>
+    </Compile>
     <Compile Include="..\WifiHotspot\DnsMonitor.cs">
       <Link>Logic\DnsMonitor.cs</Link>
     </Compile>

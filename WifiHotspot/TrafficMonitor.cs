@@ -103,86 +103,6 @@ namespace WifiHotspot
             }
         }
 
-        private static IntPtr OpenSniff(string filter, out int error)
-        {
-            error = 0;
-            IntPtr handle = WinDivertOpen(filter, LayerNetwork, 0, FlagSniff);
-            if (handle == IntPtr.Zero || handle == new IntPtr(-1))
-                error = Marshal.GetLastWin32Error();
-            return handle;
-        }
-
-        private static string RunSc(string arguments, out int exitCode)
-        {
-            exitCode = -1;
-            try
-            {
-                var start = new ProcessStartInfo("sc.exe", arguments)
-                {
-                    CreateNoWindow = true,
-                    RedirectStandardError = true,
-                    RedirectStandardOutput = true,
-                    UseShellExecute = false
-                };
-                using (var process = Process.Start(start))
-                {
-                    string output = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
-                    process.WaitForExit();
-                    exitCode = process.ExitCode;
-                    return output.Trim();
-                }
-            }
-            catch (Exception ex)
-            {
-                return ex.Message;
-            }
-        }
-
-        private static string ParseServicePath(string query)
-        {
-            foreach (string line in (query ?? string.Empty).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
-            {
-                int marker = line.IndexOf("BINARY_PATH_NAME", StringComparison.OrdinalIgnoreCase);
-                if (marker < 0) continue;
-                int colon = line.IndexOf(':', marker + "BINARY_PATH_NAME".Length);
-                if (colon < 0) continue;
-                return line.Substring(colon + 1).Trim();
-            }
-            return string.Empty;
-        }
-
-        private static bool TryRepairWinDivertService(out string detail)
-        {
-            int queryCode;
-            string query = RunSc("qc WinDivert", out queryCode);
-            if (queryCode != 0)
-            {
-                detail = "WinDivert 服务不存在或无法查询（sc qc 退出码 " + queryCode + "）";
-                return false;
-            }
-            string path = ParseServicePath(query);
-            string appDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
-            bool stale = string.IsNullOrEmpty(path) || !File.Exists(path) ||
-                         !path.StartsWith(appDir, StringComparison.OrdinalIgnoreCase);
-            if (!stale)
-            {
-                detail = "WinDivert 服务存在且驱动路径有效（" + path + "），仍需重启以释放残留驱动状态";
-                return false;
-            }
-            int stopCode;
-            RunSc("stop WinDivert", out stopCode);
-            int deleteCode;
-            string delete = RunSc("delete WinDivert", out deleteCode);
-            if (deleteCode != 0 && !delete.Contains("1060") && !delete.Contains("not exist"))
-            {
-                detail = "删除残留 WinDivert 服务失败：" + delete;
-                return false;
-            }
-            detail = "已自动删除残留 WinDivert 服务（原驱动路径: " +
-                     (string.IsNullOrEmpty(path) ? "<空>" : path) + "），将由 WinDivertOpen 重新注册";
-            return true;
-        }
-
         public static string ErrorHint(int error)
         {
             if (error == 3)
@@ -235,41 +155,17 @@ namespace WifiHotspot
             string ttlFilter = "ip or ipv6";
             string filter = ttl ? ttlFilter : dnsFilter;
             int error = 0;
-            bool repaired = false;
             string repairDetail = string.Empty;
             try
             {
-                _handle = OpenSniff(filter, out error);
+                _handle = WinDivertHelper.Open(filter, LayerNetwork, 0, FlagSniff, out error, out repairDetail);
                 if ((_handle == IntPtr.Zero || _handle == new IntPtr(-1)) && ttl && dns)
                 {
                     string first = "WinDivert sniff 打开失败，错误码 " + error + " filter=" + filter;
                     WriteProbe("[probe][监控] " + first + "，尝试降级为 DNS-only 监控");
                     filter = dnsFilter;
-                    _handle = OpenSniff(filter, out error);
+                    _handle = WinDivertHelper.Open(filter, LayerNetwork, 0, FlagSniff, out error, out repairDetail);
                     if (_handle != IntPtr.Zero && _handle != new IntPtr(-1)) ttl = false;
-                }
-                if ((_handle == IntPtr.Zero || _handle == new IntPtr(-1)) && error == 3)
-                {
-                    string detail;
-                    if (TryRepairWinDivertService(out detail))
-                    {
-                        repaired = true;
-                        repairDetail = detail;
-                        WriteProbe("[probe][监控] " + detail + "，重试 WinDivertOpen");
-                        filter = ttl ? ttlFilter : dnsFilter;
-                        _handle = OpenSniff(filter, out error);
-                        if ((_handle == IntPtr.Zero || _handle == new IntPtr(-1)) && ttl && dns)
-                        {
-                            filter = dnsFilter;
-                            _handle = OpenSniff(filter, out error);
-                            if (_handle != IntPtr.Zero && _handle != new IntPtr(-1)) ttl = false;
-                        }
-                    }
-                    else
-                    {
-                        repairDetail = detail;
-                        WriteProbe("[probe][监控] 自动修复 WinDivert 服务失败：" + detail);
-                    }
                 }
                 if (_handle == IntPtr.Zero || _handle == new IntPtr(-1))
                 {
@@ -306,7 +202,7 @@ namespace WifiHotspot
             _lastMessage = "核心监控已启动（WinDivert 只读 sniff；TTL=" + (ttl ? "开" : "关") +
                            " DNS=" + (dns ? "开" : "关") + "）" +
                            (!ttl && dns ? "；TTL 因 filter 打开失败已降级关闭" : string.Empty) +
-                           (repaired ? "；" + repairDetail : string.Empty);
+                           (string.IsNullOrEmpty(repairDetail) ? string.Empty : "；" + repairDetail);
             WriteProbe("[probe][监控] " + _lastMessage);
             return new HotspotResult { Success = true, Message = _lastMessage };
         }

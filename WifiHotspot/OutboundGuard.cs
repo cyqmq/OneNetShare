@@ -105,9 +105,12 @@ namespace WifiHotspot
             IntPtr handle = IntPtr.Zero;
             try
             {
-                handle = WinDivertOpen(filter, LayerNetworkForward, 1000, 0);
+                int err; string repair;
+                handle = WinDivertHelper.Open(filter, LayerNetworkForward, 1000, 0, out err, out repair);
                 if (handle == IntPtr.Zero || handle == new IntPtr(-1))
-                    throw new InvalidOperationException("WinDivertOpen 失败，错误码 " + Marshal.GetLastWin32Error());
+                    throw new InvalidOperationException("WinDivertOpen 失败，错误码 " + err +
+                        (string.IsNullOrEmpty(repair) ? string.Empty : "\n自动修复: " + repair) +
+                        "\n" + TrafficMonitor.ErrorHint(err));
             }
             catch (Exception ex)
             {

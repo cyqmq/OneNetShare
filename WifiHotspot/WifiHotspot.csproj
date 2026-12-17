@@ -94,6 +94,7 @@
     <Compile Include="OutboundGuard.cs" />
     <Compile Include="HotspotTiming.cs" />
     <Compile Include="TrafficMonitor.cs" />
+    <Compile Include="WinDivertHelper.cs" />
     <Compile Include="DnsMonitor.cs" />
     <Compile Include="Theme.cs" />
     <Compile Include="RoundedCard.cs" />
