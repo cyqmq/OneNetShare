@@ -22,6 +22,9 @@ namespace WifiHotspot
             return error == 3 || error == 1450 || error == 87;
         }
 
+        private static readonly object EnsureLock = new object();
+        private static bool _ensureChecked;
+
         /// <summary>
         /// 打开 WinDivert 句柄。失败且可修复时自动修复驱动服务并重试一次。
         /// 返回句柄（成功）或 IntPtr.Zero（失败，error 为最终错误码，repairDetail 为修复说明）。
@@ -30,8 +33,21 @@ namespace WifiHotspot
         {
             error = 0;
             repairDetail = string.Empty;
+            // 进程内首次打开前主动校准驱动服务路径（自适应：换目录后自动重置，无需固定目录/手动 sc delete）
+            string ensureDetail = string.Empty;
+            if (!_ensureChecked)
+            {
+                lock (EnsureLock)
+                {
+                    if (!_ensureChecked)
+                    {
+                        _ensureChecked = true;
+                        ensureDetail = EnsureCurrentDriver();
+                    }
+                }
+            }
             IntPtr handle = WinDivertOpen(filter, layer, priority, flags);
-            if (handle != IntPtr.Zero && handle != new IntPtr(-1)) return handle;
+            if (handle != IntPtr.Zero && handle != new IntPtr(-1)) { repairDetail = ensureDetail; return handle; }
             error = Marshal.GetLastWin32Error();
             if (!IsRepairableError(error)) return IntPtr.Zero;
 
@@ -43,6 +59,38 @@ namespace WifiHotspot
             if (handle != IntPtr.Zero && handle != new IntPtr(-1)) { error = 0; return handle; }
             error = Marshal.GetLastWin32Error();
             return IntPtr.Zero;
+        }
+
+        /// <summary>
+        /// 自适应校准：若 WinDivert 服务的 BINARY_PATH_NAME 不指向当前程序目录的 WinDivert64.sys
+        /// （换过目录/旧版本残留），自动 stop + delete，让下一次 WinDivertOpen 从当前目录重新注册。
+        /// 返回操作说明；无需操作时返回空串。
+        /// </summary>
+        public static string EnsureCurrentDriver()
+        {
+            try
+            {
+                int queryCode;
+                string query = RunSc("qc WinDivert", out queryCode);
+                if (queryCode != 0) return string.Empty;              // 无服务，无需处理
+                string rawPath = ParseServicePath(query);
+                string path = NormalizePath(rawPath);
+                string appDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
+                string wanted = Path.Combine(appDir, "WinDivert64.sys");
+                bool stale = string.IsNullOrEmpty(path) ||
+                             !File.Exists(path) ||
+                             !string.Equals(path, wanted, StringComparison.OrdinalIgnoreCase);
+                if (!stale) return string.Empty;                      // 已指向当前目录，无需处理
+                int stopCode;
+                RunSc("stop WinDivert", out stopCode);
+                int deleteCode;
+                string delete = RunSc("delete WinDivert", out deleteCode);
+                if (deleteCode != 0 && !delete.Contains("1060") && !delete.Contains("not exist"))
+                    return "重置残留 WinDivert 服务失败：" + delete;
+                return "已自动重置 WinDivert 驱动服务到当前目录（原路径: " +
+                       (string.IsNullOrEmpty(rawPath) ? "<空>" : rawPath) + "）";
+            }
+            catch { return string.Empty; }
         }
 
         /// <summary>
