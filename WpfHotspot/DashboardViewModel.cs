@@ -182,6 +182,10 @@ namespace WifiHotspot
             AddFeature("代理", "代理服务", snap.ProxyRunning ? "运行中" : snap.Settings.Enabled ? "待启动" : "已关闭",
                 snap.ProxyRunning ? OkColor : snap.Settings.Enabled ? InfoColor : DisColor,
                 snap.ProxyRunning ? OkBack : snap.Settings.Enabled ? InfoBack : DisBack);
+            AddFeature("Header 画像", "HTTP Header 指纹统一",
+                !snap.Settings.Headers ? "已关闭" : snap.ProxyRunning ? "运行中" : "待启动",
+                !snap.Settings.Headers ? DisColor : snap.ProxyRunning ? OkColor : InfoColor,
+                !snap.Settings.Headers ? DisBack : snap.ProxyRunning ? OkBack : InfoBack);
             string netState;
             string netMsg = snap.NetworkMessage ?? string.Empty;
             if (snap.NetworkRunning) netState = "运行中";

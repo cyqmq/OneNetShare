@@ -13,7 +13,8 @@ namespace WifiHotspot
         private volatile bool _busy;
 
         private string _report = "点击「开始检测」生成环境报告。";
-        public string Report { get { return _report; } set { _report = value; OnPropertyChanged("Report"); } }
+        public string Report { get { return _report; } set { _report = value; OnPropertyChanged("Report"); OnPropertyChanged("HasReport"); } }
+        public bool HasReport { get { return !string.IsNullOrEmpty(_report) && _report != "点击「开始检测」生成环境报告。"; } }
         private string _summary = "未检测";
         public string Summary { get { return _summary; } set { _summary = value; OnPropertyChanged("Summary"); } }
         public bool IsBusy { get { return _busy; } }
