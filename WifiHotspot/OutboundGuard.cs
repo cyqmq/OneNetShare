@@ -55,13 +55,14 @@ namespace WifiHotspot
             int[] tcpPorts;
             ProxyConfigManager.ParsePortsText(settings.OutboundPortsText, out udpPorts, out tcpPorts);
             var parts = new List<string>();
-            if (udpPorts.Length > 0) parts.Add("udp and (" + PortFilter("udp", udpPorts) + ")");
-            if (tcpPorts.Length > 0) parts.Add("tcp and (" + PortFilter("tcp", tcpPorts) + ")");
-            if (settings.OutboundBlockBroadcast) parts.Add("ip.DstAddr == 255.255.255.255");
+            // NETWORK_FORWARD 层无 outbound/inbound 关键字，且括号内字段必须全限定（udp./tcp. 前缀）
+            if (udpPorts.Length > 0) parts.Add("(" + PortFilter("udp", udpPorts) + ")");
+            if (tcpPorts.Length > 0) parts.Add("(" + PortFilter("tcp", tcpPorts) + ")");
+            if (settings.OutboundBlockBroadcast) parts.Add("(ip.DstAddr == 255.255.255.255)");
             if (settings.OutboundBlockMulticast)
-                parts.Add("(ip.DstAddr >= 224.0.0.0 and ip.DstAddr <= 239.255.255.255) or (ipv6.DstAddr >= ff00:: and ipv6.DstAddr <= ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff)");
+                parts.Add("((ip.DstAddr >= 224.0.0.0 and ip.DstAddr <= 239.255.255.255) or (ipv6.DstAddr >= ff00:: and ipv6.DstAddr <= ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff))");
             if (parts.Count == 0) return "";
-            string filter = "outbound and (" + string.Join(" or ", parts.ToArray()) + ")";
+            string filter = "(" + string.Join(" or ", parts.ToArray()) + ")";
             if (interfaceIndex > 0) filter = "ifIdx == " + interfaceIndex + " and " + filter;
             return filter;
         }

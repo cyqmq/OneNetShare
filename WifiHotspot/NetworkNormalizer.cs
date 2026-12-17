@@ -135,8 +135,10 @@ namespace WifiHotspot
 
         private static IntPtr OpenLayer(int layer)
         {
+            // NETWORK_FORWARD(1) 层无 outbound/inbound 关键字；NETWORK(0) 层用 outbound 限本机出站
+            string filter = layer == LayerNetworkForward ? "(ip or ipv6)" : "outbound and (ip or ipv6)";
             int err; string repair;
-            IntPtr handle = WinDivertHelper.Open("outbound and (ip or ipv6)", layer, 0, 0, out err, out repair);
+            IntPtr handle = WinDivertHelper.Open(filter, layer, 0, 0, out err, out repair);
             if (handle == IntPtr.Zero || handle == new IntPtr(-1))
                 throw new InvalidOperationException("WinDivertOpen 失败，错误码 " + err +
                     (string.IsNullOrEmpty(repair) ? string.Empty : "\n自动修复: " + repair) +
