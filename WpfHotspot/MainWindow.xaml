@@ -1007,6 +1007,87 @@
                     </Grid>
                 </Grid>
 
+                <!-- 运行监控页 -->
+                <Grid x:Name="PageMonitor" Visibility="Collapsed">
+                    <ScrollViewer Margin="32,8,32,28" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <Grid Margin="2,8,0,16">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock Text="运行监控" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                <Button Grid.Column="1" Content="刷新" Width="88" Height="36" Padding="14,0" Cursor="Hand" Click="RefreshMonitor_Click" Style="{StaticResource HeroSecondaryButton}" FontSize="13"/>
+                            </Grid>
+
+                            <Border CornerRadius="16" Background="{DynamicResource MaterialDesignCardBackground}" Padding="20,16" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="模块状态" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                    <Border CornerRadius="12" Background="{DynamicResource MaterialDesignTextFieldBoxBackground}" Padding="14,10" HorizontalAlignment="Left">
+                                        <TextBlock Text="{Binding Mon.ModuleStatus}" FontSize="12" FontFamily="Consolas" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+                                    </Border>
+                                    <TextBlock Text="{Binding Mon.HotspotStatus}" FontSize="12" Margin="0,10,0,0" Foreground="{DynamicResource MaterialDesignBodyLight}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border CornerRadius="16" Background="{DynamicResource MaterialDesignCardBackground}" Padding="20,16" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="探针日志" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                    <Border CornerRadius="10" Background="{DynamicResource MaterialDesignTextFieldBoxBackground}" Padding="10">
+                                        <TextBox Text="{Binding Mon.LogText}" IsReadOnly="True" TextWrapping="Wrap"
+                                                 Background="Transparent" BorderThickness="0" FontFamily="Consolas" FontSize="11.5"
+                                                 Foreground="{DynamicResource MaterialDesignBodyLight}" MinHeight="300" MaxHeight="460"
+                                                 VerticalScrollBarVisibility="Auto"/>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+
+                            <Border CornerRadius="16" Background="{DynamicResource MaterialDesignCardBackground}" Padding="20,16">
+                                <StackPanel>
+                                    <TextBlock Text="在线设备" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                    <ItemsControl ItemsSource="{Binding Mon.Devices}">
+                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border CornerRadius="10" Background="{DynamicResource MaterialDesignTextFieldBoxBackground}" Padding="10,5" Margin="0,0,8,6">
+                                                    <TextBlock Text="{Binding}" FontSize="12" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Text="热点未运行时无设备显示。" FontSize="11" Margin="0,6,0,0" Foreground="{DynamicResource MaterialDesignBodyLight}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- 环境检测页 -->
+                <Grid x:Name="PageEnv" Visibility="Collapsed">
+                    <ScrollViewer Margin="32,8,32,28" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <Grid Margin="2,8,0,16">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="环境检测" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                    <TextBlock Text="检测权限、服务、驱动支持与运行组件" FontSize="12" Margin="0,4,0,0" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="开始检测" Width="120" Height="38" Padding="16,0" Cursor="Hand" Click="RunEnv_Click" Style="{StaticResource HeroPrimaryButton}" FontSize="13"/>
+                            </Grid>
+
+                            <Border CornerRadius="16" Background="{DynamicResource MaterialDesignCardBackground}" Padding="20,16" Margin="0,0,0,14">
+                                <TextBlock Text="{Binding Env.Summary}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MaterialDesignBody}"/>
+                            </Border>
+
+                            <Border CornerRadius="16" Background="{DynamicResource MaterialDesignCardBackground}" Padding="20,16">
+                                <Border CornerRadius="10" Background="{DynamicResource MaterialDesignTextFieldBoxBackground}" Padding="12">
+                                    <TextBox Text="{Binding Env.Report}" IsReadOnly="True" TextWrapping="Wrap"
+                                             Background="Transparent" BorderThickness="0" FontFamily="Consolas" FontSize="11.5"
+                                             Foreground="{DynamicResource MaterialDesignBodyLight}" MinHeight="380"
+                                             VerticalScrollBarVisibility="Auto"/>
+                                </Border>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+
                 <!-- 占位页 -->
                 <Grid x:Name="PagePlaceholder" Visibility="Collapsed">
                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">

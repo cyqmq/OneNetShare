@@ -14,6 +14,9 @@ namespace WifiHotspot
         public ConfigViewModel Config { get; private set; }
         public FeatureSwitchViewModel Feat { get; private set; }
         public SettingsViewModel S { get; private set; }
+        public MonitorViewModel Mon { get; private set; }
+        public EnvironmentViewModel Env { get; private set; }
+        private string _currentPage = "dashboard";
         private readonly DispatcherTimer _timer;
         private readonly List<Button> _navButtons = new List<Button>();
 
@@ -24,13 +27,15 @@ namespace WifiHotspot
             Config = new ConfigViewModel();
             Feat = new FeatureSwitchViewModel();
             S = new SettingsViewModel();
+            Mon = new MonitorViewModel();
+            Env = new EnvironmentViewModel();
             Dash.Config = Config;
             DataContext = this;
 
             _navButtons.Add(NavDashboard);
             _navButtons.Add(NavConfig);
             _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-            _timer.Tick += delegate { Dash.Refresh(); };
+            _timer.Tick += delegate { Dash.Refresh(); if (_currentPage == "monitor") Mon.Refresh(); };
 
             Loaded += delegate
             {
@@ -52,16 +57,21 @@ namespace WifiHotspot
 
         private void ShowPage(string key)
         {
+            _currentPage = key;
             PageDashboard.Visibility = key == "dashboard" ? Visibility.Visible : Visibility.Collapsed;
             PageConfig.Visibility = key == "config" ? Visibility.Visible : Visibility.Collapsed;
             PageFeatures.Visibility = key == "features" ? Visibility.Visible : Visibility.Collapsed;
             PageSettings.Visibility = key == "proxy" ? Visibility.Visible : Visibility.Collapsed;
-            bool known = key == "dashboard" || key == "config" || key == "features" || key == "proxy";
+            PageMonitor.Visibility = key == "monitor" ? Visibility.Visible : Visibility.Collapsed;
+            PageEnv.Visibility = key == "env" ? Visibility.Visible : Visibility.Collapsed;
+            bool known = key == "dashboard" || key == "config" || key == "features" || key == "proxy" || key == "monitor" || key == "env";
             PagePlaceholder.Visibility = known ? Visibility.Collapsed : Visibility.Visible;
             if (PagePlaceholder.Visibility == Visibility.Visible)
                 PlaceholderTitle.Text = "「" + PlaceholderTitleFor(key) + "」待迁移";
             if (key == "features") Feat.Load();
             if (key == "proxy") { S.Load(); AuthPasswordInput.Password = S.AuthPassword ?? ""; }
+            if (key == "monitor") Mon.Refresh();
+            if (key == "env") Env.Report = "点击「开始检测」生成环境报告。";
             foreach (Button b in _navButtons)
             {
                 bool sel = (string)b.Tag == key;
@@ -141,6 +151,16 @@ namespace WifiHotspot
         private void ToggleNetwork_Click(object sender, RoutedEventArgs e)
         {
             S.ToggleNetwork();
+        }
+
+        // ---- 运行监控 / 环境检测 ----
+        private void RefreshMonitor_Click(object sender, RoutedEventArgs e)
+        {
+            Mon.Refresh();
+        }
+        private void RunEnv_Click(object sender, RoutedEventArgs e)
+        {
+            Env.Run(Config.Ssid, Config.Password, Dash.HeroMain);
         }
     }
 }

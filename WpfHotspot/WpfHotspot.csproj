@@ -102,6 +102,8 @@
     <Compile Include="FeatureSwitchViewModel.cs" />
     <Compile Include="SettingsViewModel.cs" />
     <Compile Include="InvertBoolConverter.cs" />
+    <Compile Include="MonitorViewModel.cs" />
+    <Compile Include="EnvironmentViewModel.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <!-- 链接 WinForms 项目中的纯业务逻辑（无 UI 依赖，可复用） -->
     <Compile Include="..\WifiHotspot\HotspotManager.cs">
