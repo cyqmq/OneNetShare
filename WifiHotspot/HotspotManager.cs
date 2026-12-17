@@ -53,7 +53,8 @@ namespace WifiHotspot
         // 程序是否真的调用过 EnableSharing（传统承载网络路径）。移动热点路径不再手动
         // EnableSharing（TetheringManager 自带 ICS），Stop 时不应误关系统共享。
         private bool _sharedByProgram;
-        private string _icsRefreshMessage;
+        // 共享（各 ViewModel 各自 new HotspotManager()，导出需读取实际运行实例的状态）。
+        private static string _icsRefreshMessage;
         private IcsManager.NetworkAdapterInfo _dnsAdapter;
         private IcsManager.AdapterDnsState _dnsRestore;
         private static int _wlanServiceTouched;
@@ -1032,43 +1033,31 @@ namespace WifiHotspot
             _dnsRestore = null;
             var state = savedState ?? IcsManager.GetDnsState(adapter);
             var servers = new List<string>();
-            // 1) 系统网卡 DNS 最优先：DHCP 给的校园 DNS（202.96.128.86/166），实测可达。
-            //    配置的 DnsUpstreamServers（如 1.1.1.1）在校园/云内网常不可达；若用它覆盖系统 DNS，
-            //    会导致电脑自身解析失败（用户实测：开热点后 nslookup 202.96.128.86 超时，关热点恢复）。
-            //    过滤无效值：0.0.0.0（ICS 未传播）、127.x（回环）、192.168.137.x（热点私有网段残留）。
+            // 优先：用户配置的 DnsUpstreamServers（显式选择，如 223.5.5.5）；
+            // 其次：公共 DNS（开热点后校园 DNS 202.96.128.86 不可达/多设备限流，公共更可靠）；
+            // 最后：系统网卡 DHCP DNS（202.96.128.86，仅作兜底）。
+            // 过滤无效值：0.0.0.0（ICS 未传播）、127.x（回环）、192.168.137.x（热点私有网段残留）。
+            try
+            {
+                string configured = ProxyConfigManager.Load().DnsUpstreamServers;
+                foreach (string part in (configured ?? string.Empty).Split(new[] { ',', ';', ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (servers.Count >= 3) break;
+                    AddValidDns(servers, part);
+                }
+            }
+            catch { }
+            foreach (string c in new[] { "223.5.5.5", "114.114.114.114", "8.8.8.8", "1.1.1.1" })
+            {
+                if (servers.Count >= 3) break;
+                AddValidDns(servers, c);
+            }
             if (state.Servers != null)
             {
                 foreach (string s in state.Servers)
                 {
-                    if (string.IsNullOrEmpty(s)) continue;
-                    System.Net.IPAddress ip;
-                    if (!System.Net.IPAddress.TryParse(s.Trim(), out ip)) continue;
-                    if (ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
-                    byte[] b = ip.GetAddressBytes();
-                    if (b[0] == 0 || b[0] == 127) continue;
-                    if (b[0] == 192 && b[1] == 168 && b[2] == 137) continue;
-                    string value = ip.ToString();
-                    if (!servers.Contains(value)) servers.Add(value);
-                    if (servers.Count == 3) break;
-                }
-            }
-            // 2) 系统 DNS 无效（0.0.0.0/热点残留）→ 用用户配置的 DnsUpstreamServers。
-            if (servers.Count == 0)
-            {
-                try
-                {
-                    string configured = ProxyConfigManager.Load().DnsUpstreamServers;
-                    foreach (string part in (configured ?? string.Empty).Split(new[] { ',', ';', ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries))
-                    {
-                        System.Net.IPAddress ip;
-                        if (!System.Net.IPAddress.TryParse(part.Trim(), out ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
-                        string value = ip.ToString();
-                        if (!servers.Contains(value)) servers.Add(value);
-                        if (servers.Count == 3) break;
-                    }
-                }
-                catch
-                {
+                    if (servers.Count >= 3) break;
+                    AddValidDns(servers, s);
                 }
             }
             if (servers.Count == 0) servers.Add("1.1.1.1");
@@ -1497,7 +1486,15 @@ namespace WifiHotspot
         //   2) 把上游网卡 DNS 设为可达 DNS —— 电脑自身解析恢复（不再用不可达的 202.96.128.86）；
         //   3) 启动 DNS 转发器（监听热点网卡 IP:53 → 可达 DNS）作为手机 DNS 兜底。
         // 不重启 ICS 服务、不重配 ICS 共享（避免断上游）。
-        private void ScheduleIcsRefresh(IcsManager.NetworkAdapterInfo upstream, IcsManager.NetworkAdapterInfo hotspot, int delayMs = 25000)
+        // 热点启动后周期性 DNS 健康检查。
+        // 用户实测：开热点后校园网 DNS（202.96.128.86）不可达（多设备限流），但公共 DNS
+        // （223.5.5.5/114.114.114.114）可达；且 ICS/DHCP 会周期性把上游 DNS 重置回 DHCP 值，
+        // 导致电脑解析超时、手机 DHCP DNS=0.0.0.0。因此这里：
+        //   1) 探测可达 DNS（配置→公共→系统 顺序）；
+        //   2) 确保上游网卡 DNS = 可达 DNS（被回退/不可达就重新写入，电脑解析恢复）；
+        //   3) 确保 DNS 转发器（监听热点网卡 IP:53 → 可达 DNS）运行，供手机使用。
+        // 不重启 ICS 服务、不重配共享（避免断上游）。首次 3 秒（赶在手机连上前），之后每 30 秒。
+        private void ScheduleIcsRefresh(IcsManager.NetworkAdapterInfo upstream, IcsManager.NetworkAdapterInfo hotspot, int delayMs = 3000)
         {
             var thread = new Thread(delegate()
             {
@@ -1505,44 +1502,70 @@ namespace WifiHotspot
                 {
                     Thread.Sleep(delayMs);
                     if (upstream == null || hotspot == null) return;
-                    if (!string.Equals(_activeUpstreamId, upstream.Id, StringComparison.OrdinalIgnoreCase))
-                        return;
-
-                    // 1) 探测可达 DNS。
                     string hotspotIp = GetAdapterIpv4(hotspot);
-                    var upstreamDns = ProbeReachableDns(upstream);
-
-                    // 2) 把上游网卡 DNS 设为可达 DNS（电脑自身解析恢复，停止热点后恢复 DHCP）。
-                    string dnsMsg = string.Empty;
-                    if (upstreamDns.Count > 0)
+                    string lastMsg = string.Empty;
+                    while (true)
                     {
-                        var st = IcsManager.GetDnsState(upstream); // SetDnsServers 前保存，便于恢复
-                        var set = IcsManager.SetDnsServers(upstream, upstreamDns);
-                        if (set.Success)
+                        // 热点已停止或切换上游 → 退出循环。
+                        if (string.IsNullOrEmpty(_activeUpstreamId)) break;
+                        if (!string.Equals(_activeUpstreamId, upstream.Id, StringComparison.OrdinalIgnoreCase)) break;
+                        if (string.IsNullOrEmpty(_activePrivateId) || !string.Equals(_activePrivateId, hotspot.Id, StringComparison.OrdinalIgnoreCase)) break;
+
+                        // 1) 探测可达 DNS。
+                        var upstreamDns = ProbeReachableDns(upstream);
+                        string dnsMsg = string.Empty;
+                        if (upstreamDns.Count > 0)
                         {
-                            _dnsAdapter = upstream;
-                            _dnsRestore = st;
-                            dnsMsg = set.Message;
+                            _forwardUpstreamDns = upstreamDns.ToArray();
+                            var current = IcsManager.GetDnsState(upstream);
+                            if (!SameDnsList(current.Servers, upstreamDns))
+                            {
+                                // 首次才保存原状态（供 Stop 恢复 DHCP）；被 ICS/DHCP 回退时重写。
+                                if (_dnsAdapter == null) { _dnsAdapter = upstream; _dnsRestore = current; }
+                                var set = IcsManager.SetDnsServers(upstream, upstreamDns);
+                                dnsMsg = set.Success
+                                    ? "上游 DNS 已同步: " + string.Join(", ", upstreamDns.ToArray())
+                                    : "上游 DNS 设置失败: " + set.Message;
+                            }
+                            else
+                            {
+                                dnsMsg = "上游 DNS 就绪: " + string.Join(", ", upstreamDns.ToArray());
+                            }
                         }
-                    }
+                        else
+                        {
+                            dnsMsg = "未探测到可达 DNS";
+                        }
 
-                    // 3) 启动 DNS 转发器（监听热点网卡 IP:53 → 可达 DNS），纯旁路。
-                    _forwardUpstreamDns = upstreamDns.ToArray();
-                    string fwdMsg = string.Empty;
-                    if (!string.IsNullOrEmpty(hotspotIp))
-                    {
-                        _dnsForwarder.Start(hotspotIp, _forwardUpstreamDns);
-                        fwdMsg = _dnsForwarder.IsRunning
-                            ? "DNS 转发器已启动: " + hotspotIp + ":53 → " + string.Join(", ", _forwardUpstreamDns)
-                            : "DNS 转发器启动失败: " + _dnsForwarder.LastError;
-                    }
-                    else
-                    {
-                        fwdMsg = "未找到热点网卡 IPv4，无法启动 DNS 转发器";
-                    }
+                        // 2) 确保 DNS 转发器运行（监听热点网卡 IP:53 → 可达 DNS），纯旁路。
+                        string fwdMsg = string.Empty;
+                        if (!string.IsNullOrEmpty(hotspotIp) && _forwardUpstreamDns != null && _forwardUpstreamDns.Length > 0)
+                        {
+                            if (!_dnsForwarder.Matches(hotspotIp, _forwardUpstreamDns))
+                            {
+                                _dnsForwarder.Start(hotspotIp, _forwardUpstreamDns);
+                                fwdMsg = _dnsForwarder.IsRunning
+                                    ? "DNS 转发器已启动: " + hotspotIp + ":53 → " + string.Join(", ", _forwardUpstreamDns)
+                                    : "DNS 转发器启动失败: " + _dnsForwarder.LastError;
+                            }
+                            else
+                            {
+                                fwdMsg = "DNS 转发器运行中: " + hotspotIp + ":53 → " + string.Join(", ", _forwardUpstreamDns);
+                            }
+                        }
+                        else
+                        {
+                            fwdMsg = "未找到热点网卡 IPv4/上游 DNS，无法启动 DNS 转发器";
+                        }
 
-                    _icsRefreshMessage = "DNS 转发器:\n" + fwdMsg +
-                        (string.IsNullOrEmpty(dnsMsg) ? string.Empty : "\n" + dnsMsg);
+                        string msg = "DNS 健康检查:\n" + dnsMsg + "\n" + fwdMsg;
+                        if (!string.Equals(msg, lastMsg, StringComparison.Ordinal))
+                        {
+                            lastMsg = msg;
+                            _icsRefreshMessage = msg;
+                        }
+                        Thread.Sleep(30000);
+                    }
                 }
                 catch { }
             });
@@ -1550,37 +1573,65 @@ namespace WifiHotspot
             thread.Start();
         }
 
-        // 探测可达的 DNS 服务器：系统网卡 DNS 优先（过滤 0.0.0.0/127.x/192.168.137.x），
-        // 公共 DNS（223.5.5.5/114.114.114.114/8.8.8.8/1.1.1.1）兜底；返回前 3 个可达的。
+        // 探测可达的 DNS 服务器。
+        // 优先级：用户配置的 DnsUpstreamServers（显式选择）→ 公共 DNS（223.5.5.5/114.114.114.114/
+        // 8.8.8.8/1.1.1.1，开热点后更可靠）→ 系统网卡 DHCP DNS（202.96.128.86，开热点后常不可达）。
+        // 过滤 0.0.0.0/127.x/192.168.137.x；返回前 3 个可达的。
         private static List<string> ProbeReachableDns(IcsManager.NetworkAdapterInfo adapter)
         {
             var candidates = new List<string>();
+            // 1) 用户配置。
+            try
+            {
+                string configured = ProxyConfigManager.Load().DnsUpstreamServers;
+                foreach (string part in (configured ?? string.Empty).Split(new[] { ',', ';', ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+                    AddValidDns(candidates, part);
+            }
+            catch { }
+            // 2) 公共 DNS。
+            foreach (string c in new[] { "223.5.5.5", "114.114.114.114", "8.8.8.8", "1.1.1.1" })
+                AddValidDns(candidates, c);
+            // 3) 系统网卡 DNS（最后兜底）。
             if (adapter != null)
             {
                 var state = IcsManager.GetDnsState(adapter);
                 if (state.Servers != null)
-                {
                     foreach (string s in state.Servers)
-                    {
-                        if (string.IsNullOrEmpty(s)) continue;
-                        System.Net.IPAddress ip;
-                        if (!System.Net.IPAddress.TryParse(s.Trim(), out ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
-                        byte[] b = ip.GetAddressBytes();
-                        if (b[0] == 0 || b[0] == 127) continue;
-                        if (b[0] == 192 && b[1] == 168 && b[2] == 137) continue;
-                        string value = ip.ToString();
-                        if (!candidates.Contains(value)) candidates.Add(value);
-                    }
-                }
+                        AddValidDns(candidates, s);
             }
-            foreach (string c in new[] { "223.5.5.5", "114.114.114.114", "8.8.8.8", "1.1.1.1" })
-                if (!candidates.Contains(c)) candidates.Add(c);
 
             var reachable = new List<string>();
             foreach (string c in candidates)
+            {
                 if (TestDnsReachable(c)) reachable.Add(c);
+                if (reachable.Count == 3) break;
+            }
             if (reachable.Count == 0) reachable = candidates; // 全部不可达 → 用原候选
             return reachable.GetRange(0, Math.Min(3, reachable.Count));
+        }
+
+        // 过滤并添加有效 IPv4 DNS（0.0.0.0/127.x/192.168.137.x 忽略，去重）。
+        private static void AddValidDns(List<string> list, string raw)
+        {
+            if (list == null || string.IsNullOrEmpty(raw)) return;
+            System.Net.IPAddress ip;
+            if (!System.Net.IPAddress.TryParse(raw.Trim(), out ip)) return;
+            if (ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) return;
+            byte[] b = ip.GetAddressBytes();
+            if (b[0] == 0 || b[0] == 127) return;
+            if (b[0] == 192 && b[1] == 168 && b[2] == 137) return;
+            string value = ip.ToString();
+            if (!list.Contains(value)) list.Add(value);
+        }
+
+        // 比较两个 DNS 服务器列表是否相同（忽略大小写与顺序敏感）。
+        private static bool SameDnsList(List<string> a, List<string> b)
+        {
+            if (a == null || b == null) return a == b;
+            if (a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++)
+                if (!string.Equals(a[i], b[i], StringComparison.OrdinalIgnoreCase)) return false;
+            return true;
         }
 
         // 向指定 DNS 发标准 A 查询，超时内收到响应则视为可达。

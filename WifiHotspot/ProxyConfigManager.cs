@@ -274,6 +274,12 @@ namespace WifiHotspot
             }
             catch (Exception ex) { sb.AppendLine("[ICS 共享适配器] 读取失败: " + ex.Message); }
             try { sb.AppendLine("[WinDivert 驱动] " + (NetworkNormalizer.DriverAvailable() ? "可用" : "不可用")); } catch { }
+            try
+            {
+                string dnsStatus = new HotspotManager().IcsRefreshMessage;
+                sb.AppendLine("[DNS 健康检查] " + (string.IsNullOrEmpty(dnsStatus) ? "(未运行)" : dnsStatus.Replace("\n", " | ")));
+            }
+            catch { }
 
             return sb.ToString();
         }

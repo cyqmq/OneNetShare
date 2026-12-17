@@ -62,6 +62,17 @@ namespace WifiHotspot
             _bindAddress = null;
         }
 
+        // 判断当前转发器是否已用相同绑定地址/上游集运行（避免周期性重启造成短暂中断）。
+        public bool Matches(string bindAddress, string[] upstreamDns)
+        {
+            if (!_running || _server == null) return false;
+            if (!string.Equals(_bindAddress, bindAddress, StringComparison.OrdinalIgnoreCase)) return false;
+            if (_upstream == null || upstreamDns == null || _upstream.Length != upstreamDns.Length) return false;
+            for (int i = 0; i < _upstream.Length; i++)
+                if (!string.Equals(_upstream[i], upstreamDns[i], StringComparison.OrdinalIgnoreCase)) return false;
+            return true;
+        }
+
         private void Loop()
         {
             while (_running)
