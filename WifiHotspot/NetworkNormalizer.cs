@@ -135,14 +135,8 @@ namespace WifiHotspot
 
         private static IntPtr OpenLayer(int layer)
         {
-            // 排除 DNS（UDP 53）：DNS 无需 TTL/IPID 归一化（那是给 TCP 指纹用的），
-            // 且实测开启网络层归一化后 UDP 53 查询被改写破坏导致 nslookup 超时
-            // （电脑与转发器上游均解析失败）。DNS 包直接放行，不参与归一化。
-            string notDns = " and not (udp and (udp.DstPort == 53 or udp.SrcPort == 53))";
             // NETWORK_FORWARD(1) 层无 outbound/inbound 关键字；NETWORK(0) 层用 outbound 限本机出站
-            string filter = layer == LayerNetworkForward
-                ? "(ip or ipv6)" + notDns
-                : "outbound and (ip or ipv6)" + notDns;
+            string filter = layer == LayerNetworkForward ? "(ip or ipv6)" : "outbound and (ip or ipv6)";
             int err; string repair;
             IntPtr handle = WinDivertHelper.Open(filter, layer, 0, 0, out err, out repair);
             if (handle == IntPtr.Zero || handle == new IntPtr(-1))
@@ -181,7 +175,9 @@ namespace WifiHotspot
 
                     int length = (int)received;
                     Marshal.Copy(buffer, managed, 0, length);
-                    bool changed = Rewrite(managed, ref length, settings);
+                    // DNS（UDP 53）不参与 TTL/IPID 归一化：实测改写 DNS 会破坏解析（nslookup 超时）。
+                    // 检测到 DNS 包直接原样回注（changed=false，仅重算校验和由 WinDivertSend 处理）。
+                    bool changed = IsDnsPacket(managed, length) ? false : Rewrite(managed, ref length, settings);
                     if (changed)
                     {
                         Marshal.Copy(managed, 0, buffer, length);
@@ -202,6 +198,38 @@ namespace WifiHotspot
         private static WinDivertAddress NewAddress()
         {
             return new WinDivertAddress { Reserved3 = new byte[64] };
+        }
+
+        // 判断是否为 DNS 包（UDP 且源/目的端口 53）。DNS 不参与 TTL/IPID 归一化，
+        // 避免改写破坏解析（用户实测：开启网络层归一化后 nslookup 超时）。
+        private static bool IsDnsPacket(byte[] packet, int length)
+        {
+            if (packet == null || length < 20) return false;
+            int version = packet[0] >> 4;
+            int protocol;
+            int l4Offset;
+            if (version == 4)
+            {
+                int ipLength = (packet[0] & 0x0f) * 4;
+                if (ipLength < 20 || length < ipLength) return false;
+                protocol = packet[9];
+                l4Offset = ipLength;
+            }
+            else if (version == 6)
+            {
+                if (length < 40) return false;
+                protocol = packet[6];
+                l4Offset = 40;
+            }
+            else
+            {
+                return false;
+            }
+            if (protocol != 17) return false; // UDP
+            if (length < l4Offset + 8) return false;
+            int srcPort = (packet[l4Offset] << 8) | packet[l4Offset + 1];
+            int dstPort = (packet[l4Offset + 2] << 8) | packet[l4Offset + 3];
+            return srcPort == 53 || dstPort == 53;
         }
 
         private bool Rewrite(byte[] packet, ref int length, ProxySettings settings)
