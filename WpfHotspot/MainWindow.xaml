@@ -164,68 +164,12 @@
             <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
         </Style>
 
-        <!-- ============ 深色 ComboBox（P0-1/P0-2：底 #15262B 圆角 10 浅字 + 自绘箭头） ============ -->
-        <Style x:Key="RoundedCombo" TargetType="ComboBox">
+        <!-- ============ 深色 ComboBox：基于 MDT Filled 样式（可开合、暗色主题、填充圆角） ============ -->
+        <Style x:Key="RoundedCombo" TargetType="ComboBox" BasedOn="{StaticResource MaterialDesignFilledComboBox}">
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="Foreground" Value="#E6F0F2"/>
             <Setter Property="MinHeight" Value="34"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ComboBox">
-                        <Grid>
-                            <Border x:Name="bd" Background="#15262B" CornerRadius="10" BorderThickness="1" BorderBrush="#2A4048"/>
-                            <ToggleButton x:Name="toggle" Background="Transparent" BorderThickness="0" Focusable="False"
-                                          ClickMode="Press" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}}">
-                                <ToggleButton.Template>
-                                    <ControlTemplate TargetType="ToggleButton">
-                                        <Border Background="Transparent"/>
-                                    </ControlTemplate>
-                                </ToggleButton.Template>
-                            </ToggleButton>
-                            <ContentPresenter Content="{TemplateBinding SelectionBoxItem}"
-                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
-                                              ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
-                                              Margin="12,0,30,0" VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False"/>
-                            <Path Data="M0,0 L4,4 L8,0" Stroke="#8FA3A8" StrokeThickness="1.5"
-                                  HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                            <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}"
-                                   AllowsTransparency="True" StaysOpen="False" Focusable="False">
-                                <Border Background="#15262B" CornerRadius="10" BorderThickness="1" BorderBrush="#2A4048"
-                                        Margin="0,4,0,0" MaxHeight="{TemplateBinding MaxDropDownHeight}" Padding="3"
-                                        MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=ComboBox}}">
-                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                        <ItemsPresenter/>
-                                    </ScrollViewer>
-                                </Border>
-                            </Popup>
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bd" Property="Opacity" Value="0.45"/></Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-            <Setter Property="ItemContainerStyle">
-                <Setter.Value>
-                    <Style TargetType="ComboBoxItem">
-                        <Setter Property="Foreground" Value="#E6F0F2"/>
-                        <Setter Property="Padding" Value="12,7"/>
-                        <Setter Property="Template">
-                            <Setter.Value>
-                                <ControlTemplate TargetType="ComboBoxItem">
-                                    <Border x:Name="row" Background="Transparent" CornerRadius="8" Margin="2">
-                                        <ContentPresenter/>
-                                    </Border>
-                                    <ControlTemplate.Triggers>
-                                        <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="row" Property="Background" Value="#1C2E33"/></Trigger>
-                                        <Trigger Property="IsSelected" Value="True"><Setter TargetName="row" Property="Background" Value="#1C2E33"/></Trigger>
-                                    </ControlTemplate.Triggers>
-                                </ControlTemplate>
-                            </Setter.Value>
-                        </Setter>
-                    </Style>
-                </Setter.Value>
-            </Setter>
+            <Setter Property="Background" Value="#15262B"/>
         </Style>
 
         <!-- ============ 自定义 Switch（P2：开启柔蓝 #7FA8E8，关闭深青） ============ -->
