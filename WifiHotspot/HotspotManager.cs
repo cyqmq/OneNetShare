@@ -1029,25 +1029,11 @@ namespace WifiHotspot
             _dnsRestore = null;
             var state = savedState ?? IcsManager.GetDnsState(adapter);
             var servers = new List<string>();
-            // 1) 用户配置的 DnsUpstreamServers 最优先（明确指定校园 DNS）。
-            try
-            {
-                string configured = ProxyConfigManager.Load().DnsUpstreamServers;
-                foreach (string part in (configured ?? string.Empty).Split(new[] { ',', ';', ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries))
-                {
-                    System.Net.IPAddress ip;
-                    if (!System.Net.IPAddress.TryParse(part.Trim(), out ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
-                    string value = ip.ToString();
-                    if (!servers.Contains(value)) servers.Add(value);
-                    if (servers.Count == 3) break;
-                }
-            }
-            catch
-            {
-            }
-            // 2) 其次当前/共享前保存的网卡 DNS，过滤无效值：
-            //    0.0.0.0（ICS 未传播）、127.x（回环）、192.168.137.x（热点私有网段，此前误设为热点 IP 的残留）。
-            if (servers.Count == 0 && state.Servers != null)
+            // 1) 系统网卡 DNS 最优先：DHCP 给的校园 DNS（202.96.128.86/166），实测可达。
+            //    配置的 DnsUpstreamServers（如 1.1.1.1）在校园/云内网常不可达；若用它覆盖系统 DNS，
+            //    会导致电脑自身解析失败（用户实测：开热点后 nslookup 202.96.128.86 超时，关热点恢复）。
+            //    过滤无效值：0.0.0.0（ICS 未传播）、127.x（回环）、192.168.137.x（热点私有网段残留）。
+            if (state.Servers != null)
             {
                 foreach (string s in state.Servers)
                 {
@@ -1061,6 +1047,25 @@ namespace WifiHotspot
                     string value = ip.ToString();
                     if (!servers.Contains(value)) servers.Add(value);
                     if (servers.Count == 3) break;
+                }
+            }
+            // 2) 系统 DNS 无效（0.0.0.0/热点残留）→ 用用户配置的 DnsUpstreamServers。
+            if (servers.Count == 0)
+            {
+                try
+                {
+                    string configured = ProxyConfigManager.Load().DnsUpstreamServers;
+                    foreach (string part in (configured ?? string.Empty).Split(new[] { ',', ';', ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        System.Net.IPAddress ip;
+                        if (!System.Net.IPAddress.TryParse(part.Trim(), out ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
+                        string value = ip.ToString();
+                        if (!servers.Contains(value)) servers.Add(value);
+                        if (servers.Count == 3) break;
+                    }
+                }
+                catch
+                {
                 }
             }
             if (servers.Count == 0) servers.Add("1.1.1.1");
@@ -1077,7 +1082,10 @@ namespace WifiHotspot
                     }
                 }
             }
-            if (unchanged)
+            // 共享后恢复场景（savedState 传入）：ICS 可能把上游 DNS 覆盖为 0.0.0.0，
+            // 即使与保存值一致也要强制写回，确保电脑解析不被破坏。
+            // 正常确保场景（savedState 为 null）：已一致则不重复设置。
+            if (savedState == null && unchanged)
                 return new HotspotResult { Success = true, Message = "上游 DNS 就绪: " + string.Join(", ", servers.ToArray()) };
 
             var result = IcsManager.SetDnsServers(adapter, servers);
@@ -1504,26 +1512,38 @@ namespace WifiHotspot
                         return;
 
                     // 1) 保存上游 DNS（校园 DNS，认证后有效），作为 DNS 转发器的上游。
-                    //    优先用户配置的 DnsUpstreamServers，其次当前网卡 DNS（过滤 0.0.0.0），兜底 1.1.1.1/8.8.8.8。
+                    //    系统网卡 DNS（202.96.128.86/166）优先——配置的 DnsUpstreamServers
+                    //    （如 1.1.1.1）在校园/云内网常不可达，若优先会导致转发器上游超时。
                     var state = IcsManager.GetDnsState(upstream);
                     var upstreamDns = new List<string>();
-                    try
+                    if (state.Servers != null)
                     {
-                        string configured = ProxyConfigManager.Load().DnsUpstreamServers;
-                        foreach (string part in (configured ?? string.Empty).Split(new[] { ',', ';', ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+                        foreach (string s in state.Servers)
                         {
+                            if (string.IsNullOrEmpty(s)) continue;
                             System.Net.IPAddress ip;
-                            if (!System.Net.IPAddress.TryParse(part.Trim(), out ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
+                            if (!System.Net.IPAddress.TryParse(s.Trim(), out ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
+                            byte[] b = ip.GetAddressBytes();
+                            if (b[0] == 0 || b[0] == 127) continue;
+                            if (b[0] == 192 && b[1] == 168 && b[2] == 137) continue;
                             string value = ip.ToString();
                             if (!upstreamDns.Contains(value)) upstreamDns.Add(value);
                         }
                     }
-                    catch { }
-                    if (upstreamDns.Count == 0 && state.Servers != null)
+                    if (upstreamDns.Count == 0)
                     {
-                        foreach (string s in state.Servers)
-                            if (!string.IsNullOrEmpty(s) && s != "0.0.0.0" && !upstreamDns.Contains(s))
-                                upstreamDns.Add(s);
+                        try
+                        {
+                            string configured = ProxyConfigManager.Load().DnsUpstreamServers;
+                            foreach (string part in (configured ?? string.Empty).Split(new[] { ',', ';', ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+                            {
+                                System.Net.IPAddress ip;
+                                if (!System.Net.IPAddress.TryParse(part.Trim(), out ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
+                                string value = ip.ToString();
+                                if (!upstreamDns.Contains(value)) upstreamDns.Add(value);
+                            }
+                        }
+                        catch { }
                     }
                     if (upstreamDns.Count == 0) upstreamDns.Add("1.1.1.1");
                     if (!upstreamDns.Contains("8.8.8.8")) upstreamDns.Add("8.8.8.8");

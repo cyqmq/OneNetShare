@@ -192,9 +192,19 @@ namespace WifiHotspot
             catch { }
         }
 
-        // ---- 导出设置/诊断（供排障） ----
+        // ---- 导出设置/诊断（供排障，用户选择保存位置） ----
         public void ExportDiagnostics()
         {
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "导出设置 / 诊断",
+                FileName = "OneNetShare-diagnostics.txt",
+                Filter = "文本文件 (*.txt)|*.txt|所有文件 (*.*)|*.*",
+                DefaultExt = ".txt",
+                AddExtension = true
+            };
+            if (dlg.ShowDialog() != true) { Status = "已取消导出。"; return; }
+            string file = dlg.FileName;
             Status = "正在导出设置...";
             Task.Run(delegate
             {
@@ -202,9 +212,8 @@ namespace WifiHotspot
                 try
                 {
                     string text = ProxyConfigManager.ExportDiagnostics();
-                    string file = Path.Combine(Path.GetTempPath(), "OneNetShare-diagnostics.txt");
                     File.WriteAllText(file, text, Encoding.UTF8);
-                    result = "已导出设置: " + file + "\n（用记事本打开，把内容发我）";
+                    result = "已导出设置: " + file + "\n（把内容发我）";
                 }
                 catch (Exception ex) { result = "导出失败: " + ex.Message; }
                 string final = result;
