@@ -96,6 +96,7 @@
     <Compile Include="TrafficMonitor.cs" />
     <Compile Include="WinDivertHelper.cs" />
     <Compile Include="DnsMonitor.cs" />
+    <Compile Include="DnsForwarder.cs" />
     <Compile Include="Theme.cs" />
     <Compile Include="RoundedCard.cs" />
     <Compile Include="ProxySettingsForm.cs">

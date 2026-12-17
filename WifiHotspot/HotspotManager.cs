@@ -46,6 +46,8 @@ namespace WifiHotspot
     public class HotspotManager
     {
         private readonly IcsManager _ics = new IcsManager();
+        private readonly DnsForwarder _dnsForwarder = new DnsForwarder();
+        private string[] _forwardUpstreamDns;
         private string _activeUpstreamId;
         private string _activePrivateId;
         private string _icsRefreshMessage;
@@ -1307,6 +1309,9 @@ namespace WifiHotspot
             var messages = new List<string>();
             bool stopped = false;
 
+            // 停止 DNS 转发器（绕过 ICS DNS 传播的内置服务）。
+            _dnsForwarder.Stop();
+
             if (MobileHotspotManager.IsAvailable)
             {
                 var modern = MobileHotspotManager.Stop();
@@ -1464,14 +1469,43 @@ namespace WifiHotspot
                     if (!string.Equals(_activeUpstreamId, upstream.Id, StringComparison.OrdinalIgnoreCase))
                         return;
 
-                    var dns = EnsureWiredUpstreamDns(upstream);
-                    string icsMsg;
-                    // 重启 ICS 服务，强制 ICS 重新读取公共侧（上游）DNS。
-                    // 校园网认证后上游 DHCP DNS 才有效；不重启服务时 ICS 可能仍用启动时读到的空 DNS。
+                    // 1) 保存上游 DNS（校园 DNS，认证后有效），作为 DNS 转发器的上游。
+                    //    优先用户配置的 DnsUpstreamServers，其次当前网卡 DNS，兜底 1.1.1.1/8.8.8.8。
+                    var state = IcsManager.GetDnsState(upstream);
+                    var upstreamDns = new List<string>();
+                    try
+                    {
+                        string configured = ProxyConfigManager.Load().DnsUpstreamServers;
+                        foreach (string part in (configured ?? string.Empty).Split(new[] { ',', ';', ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            System.Net.IPAddress ip;
+                            if (!System.Net.IPAddress.TryParse(part.Trim(), out ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
+                            string value = ip.ToString();
+                            if (!upstreamDns.Contains(value)) upstreamDns.Add(value);
+                        }
+                    }
+                    catch { }
+                    if (upstreamDns.Count == 0 && state.Servers != null) upstreamDns.AddRange(state.Servers);
+                    if (upstreamDns.Count == 0) upstreamDns.Add("1.1.1.1");
+                    if (!upstreamDns.Contains("8.8.8.8")) upstreamDns.Add("8.8.8.8");
+                    _forwardUpstreamDns = upstreamDns.ToArray();
+
+                    // 2) 获取热点网卡 IP（192.168.137.1），作为客户端 DNS。
+                    string hotspotIp = GetAdapterIpv4(hotspot);
+
+                    // 3) 设置上游 DNS = 热点网卡 IP，让 ICS 把它传播给客户端。
+                    //    客户端 DHCP 租约 DNS 就会是热点网卡 IP，转发器再转发到校园 DNS。
+                    HotspotResult dnsResult = null;
+                    if (!string.IsNullOrEmpty(hotspotIp))
+                        dnsResult = IcsManager.SetDnsServers(upstream, new List<string> { hotspotIp });
+
+                    // 4) 重启 ICS 服务，强制 ICS 重新读取公共侧（上游）DNS。
                     RunCommand("sc", "stop sharedaccess");
                     Thread.Sleep(1500);
                     RunCommand("sc", "start sharedaccess");
                     Thread.Sleep(3000);
+
+                    // 5) 重配 ICS 共享（Disable + Enable）。
                     try
                     {
                         if (!string.IsNullOrEmpty(_activeUpstreamId))
@@ -1480,13 +1514,46 @@ namespace WifiHotspot
                     catch { }
                     Thread.Sleep(1500);
                     var ics = EnsureMobileHotspotSharing(upstream, hotspot);
-                    icsMsg = ics.Message;
-                    _icsRefreshMessage = "认证后 ICS 重配:\n" + dns.Message + "\n" + icsMsg;
+
+                    // 6) 启动 DNS 转发器（监听热点网卡 IP:53 → 校园 DNS）。
+                    string fwdMsg = string.Empty;
+                    if (!string.IsNullOrEmpty(hotspotIp))
+                    {
+                        _dnsForwarder.Start(hotspotIp, _forwardUpstreamDns);
+                        fwdMsg = _dnsForwarder.IsRunning
+                            ? "DNS 转发器已启动: " + hotspotIp + ":53 → " + string.Join(", ", _forwardUpstreamDns)
+                            : "DNS 转发器启动失败（端口 53 被占用或权限不足）";
+                    }
+
+                    _icsRefreshMessage = "DNS 转发器 + ICS 重配:\n" + fwdMsg +
+                        (dnsResult != null ? "\n" + dnsResult.Message : string.Empty) +
+                        "\n" + ics.Message;
                 }
                 catch { }
             });
             thread.IsBackground = true;
             thread.Start();
+        }
+
+        private static string GetAdapterIpv4(IcsManager.NetworkAdapterInfo adapter)
+        {
+            if (adapter == null) return null;
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                bool same = (!string.IsNullOrEmpty(adapter.Id) &&
+                             string.Equals(nic.Id, adapter.Id, StringComparison.OrdinalIgnoreCase)) ||
+                            string.Equals(nic.Name, adapter.Name, StringComparison.OrdinalIgnoreCase) ||
+                            (!string.IsNullOrEmpty(adapter.Description) &&
+                             string.Equals(nic.Description, adapter.Description, StringComparison.OrdinalIgnoreCase));
+                if (!same) continue;
+                foreach (var unicast in nic.GetIPProperties().UnicastAddresses)
+                {
+                    if (unicast.Address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
+                    string ip = unicast.Address.ToString();
+                    if (ip.StartsWith("192.168.", StringComparison.Ordinal)) return ip;
+                }
+            }
+            return null;
         }
 
         public List<string> GetConnectedClients()
