@@ -594,7 +594,7 @@ namespace WifiHotspot
 
         private static string GetDnsServers(IDictionary<string, object> dns)
         {
-            if (dns == null || !dns.ContainsKey("upstream_servers")) return "1.1.1.1";
+            if (dns == null || !dns.ContainsKey("upstream_servers")) return "";
             object value = dns["upstream_servers"];
             if (value is object[])
             {
@@ -622,7 +622,9 @@ namespace WifiHotspot
         private static string[] NormalizeDnsServerArray(string raw)
         {
             var result = new List<string>();
-            foreach (string part in (raw ?? "1.1.1.1").Split(new[] { ',', ';', ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+            // null/空字符串 = 用户清空（使用系统 DHCP DNS），不强制 1.1.1.1。
+            // 此前 `raw ?? "1.1.1.1"` + 末尾强制 Add("1.1.1.1") 导致清空永远无法保存为空。
+            foreach (string part in (raw ?? string.Empty).Split(new[] { ',', ';', ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries))
             {
                 string server = part.Trim();
                 System.Net.IPAddress ip;
@@ -632,7 +634,6 @@ namespace WifiHotspot
                 result.Add(normalized);
                 if (result.Count == 3) break;
             }
-            if (result.Count == 0) result.Add("1.1.1.1");
             return result.ToArray();
         }
 
@@ -675,7 +676,7 @@ namespace WifiHotspot
     ""target_os"": ""windows-11"",
     ""headers"": false,
     ""udp"": { ""enabled"": false },
-    ""dns"": { ""enabled"": false, ""embedded"": true, ""cache_size"": 4096, ""strip_edns"": true, ""force_tcp"": false, ""min_ttl"": 60, ""max_ttl"": 86400, ""upstream_servers"": [""1.1.1.1""] },
+    ""dns"": { ""enabled"": false, ""embedded"": true, ""cache_size"": 4096, ""strip_edns"": true, ""force_tcp"": false, ""min_ttl"": 60, ""max_ttl"": 86400, ""upstream_servers"": [] },
     ""ntp"": { ""enabled"": false },
     ""mdns"": { ""enabled"": false },
     ""dhcp"": { ""enabled"": false },
