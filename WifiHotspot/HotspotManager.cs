@@ -980,22 +980,28 @@ namespace WifiHotspot
 
         public HotspotResult Start(IcsManager.NetworkAdapterInfo internetAdapter, string ssid, string password)
         {
-            string modernError = string.Empty;
+            // 优先 Windows 移动热点（Win10/11 现代功能）。若系统支持移动热点但启动失败，
+            // 不再回退 netsh hostednetwork（Win10/11 常将承载网络 mode=disallow，回退只会
+            // 产生冗长 netsh/服务日志并最终超时）。承载网络仅作为移动热点 API 不可用的兜底。
             if (MobileHotspotManager.IsAvailable)
             {
                 var modern = MobileHotspotManager.Start(ssid, password);
                 if (modern.Success)
                     return modern;
-                modernError = "Windows 移动热点: " + modern.Message;
+                string hint = string.IsNullOrWhiteSpace(modern.Message) || modern.Message.IndexOf("配置文件", StringComparison.OrdinalIgnoreCase) >= 0
+                    ? "建议: 打开 设置 → 网络和 Internet → 移动热点，确认已选择共享的互联网连接，然后重试。"
+                    : "建议: 检查 设置 → 网络和 Internet → 移动热点 的共享连接配置，然后重试。";
+                return new HotspotResult
+                {
+                    Success = false,
+                    Message = "Windows 移动热点启动失败: " + modern.Message +
+                              "\n\n" + hint +
+                              "\n(未回退传统承载网络：当前系统已支持移动热点，netsh hostednetwork 通常被系统禁用，回退无益。)"
+                };
             }
 
-            var legacy = StartLegacy(internetAdapter, ssid, password);
-            if (legacy.Success)
-                return legacy;
-
-            if (!string.IsNullOrEmpty(modernError))
-                return new HotspotResult { Success = false, Message = modernError + "\n\n传统承载网络: " + legacy.Message };
-            return legacy;
+            // 移动热点 API 不可用（无 WinRT 类型 / 精简系统）→ 传统承载网络
+            return StartLegacy(internetAdapter, ssid, password);
         }
 
         private HotspotResult EnsureWiredUpstreamDns(IcsManager.NetworkAdapterInfo adapter)
