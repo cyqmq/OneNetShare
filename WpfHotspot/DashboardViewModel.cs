@@ -77,6 +77,40 @@ namespace WifiHotspot
         private bool _canStart; public bool CanStart { get { return _canStart; } set { _canStart = value; OnPropertyChanged("CanStart"); } }
         private bool _canStop; public bool CanStop { get { return _canStop; } set { _canStop = value; OnPropertyChanged("CanStop"); } }
 
+        // ---- 错误卡（紧凑 Tonal，不再裸放多行日志）----
+        private bool _hasError; public bool HasError { get { return _hasError; } set { _hasError = value; OnPropertyChanged("HasError"); OnPropertyChanged("HeroError"); } }
+        private string _errorTitle = ""; public string ErrorTitle { get { return _errorTitle; } set { _errorTitle = value; OnPropertyChanged("ErrorTitle"); } }
+        private string _errorSummary = ""; public string ErrorSummary { get { return _errorSummary; } set { _errorSummary = value; OnPropertyChanged("ErrorSummary"); } }
+        private string _errorDetail = ""; public string ErrorDetail { get { return _errorDetail; } set { _errorDetail = value; OnPropertyChanged("ErrorDetail"); } }
+        // Hero 是否处于错误态（供胶囊/图标切换）
+        public bool HeroError { get { return _hasError; } }
+
+        // 设置错误（标题 + 完整日志），摘要取第一非空有意义的行
+        private void SetError(string title, string fullText)
+        {
+            ErrorTitle = string.IsNullOrEmpty(title) ? "操作失败" : title;
+            ErrorDetail = fullText ?? "";
+            ErrorSummary = Summarize(fullText);
+            HasError = true;
+        }
+        private void ClearError()
+        {
+            HasError = false; ErrorTitle = ""; ErrorSummary = ""; ErrorDetail = "";
+        }
+        private static string Summarize(string fullText)
+        {
+            if (string.IsNullOrWhiteSpace(fullText)) return "发生异常，请展开查看详情。";
+            foreach (string raw in fullText.Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0) continue;
+                if (line.Replace("-", "").Length == 0) continue;      // 跳过 ASCII 虚线
+                if (line.StartsWith("---") || line.StartsWith("==")) continue;
+                return line.Length > 96 ? line.Substring(0, 96) + "…" : line;
+            }
+            return "发生异常，请展开查看详情。";
+        }
+
         public event PropertyChangedEventHandler PropertyChanged;
         private void OnPropertyChanged(string n) { var h = PropertyChanged; if (h != null) h(this, new PropertyChangedEventArgs(n)); }
 
@@ -151,9 +185,11 @@ namespace WifiHotspot
             bool configured = !string.IsNullOrWhiteSpace(Ssid) && Password != null && Password.Length >= 8;
 
             // Hero 主状态（仅真正故障用异常；其余统一待配置/待启动/状态未知/运行中）
+            // 启动/停止失败时优先同步为「启动失败」错误态（不再停留在状态未知）
             string main, chip;
-            if (running) { main = "运行中"; chip = "热点运行中"; }
+            if (running) { main = "运行中"; chip = "热点运行中"; if (HasError) ClearError(); }
             else if (transitioning) { main = "状态切换中"; chip = "正在启动 / 停止"; }
+            else if (HasError) { main = "启动失败"; chip = ErrorTitle; }
             else if (snap.Status == HotspotStatus.Unsupported) { main = "不支持"; chip = "系统不支持承载网络"; }
             else if (snap.Status == HotspotStatus.Error) { main = "状态未知"; chip = "状态检测未就绪"; }
             else if (configured) { main = "待启动"; chip = "承载网络已配置"; }
@@ -164,7 +200,7 @@ namespace WifiHotspot
             HeroMode = Topology;
             HeroSsid = string.IsNullOrWhiteSpace(Ssid) ? "SSID 未设置" : Ssid;
             HeroRunning = running;
-            HeroIconColor = running ? OkColor : snap.Status == HotspotStatus.Error ? WarnColor : DisColor;
+            HeroIconColor = running ? OkColor : HasError ? ErrColor : snap.Status == HotspotStatus.Error ? WarnColor : DisColor;
 
             int clients = snap.Clients != null ? snap.Clients.Count : 0;
             HeroClients = clients.ToString() + " 台设备";
@@ -245,13 +281,15 @@ namespace WifiHotspot
             Task.Run(delegate
             {
                 var msgs = new List<string>();
+                bool ok = false;
                 try
                 {
                     var result = wired ? _manager.StartWiredWifi(upstream, wireless, ssid, pw)
                                        : _manager.Start(upstream, ssid, pw);
-                    msgs.Add(result.Message);
+                    ok = result.Success;
                     if (result.Success)
                     {
+                        msgs.Add(Summarize(result.Message));
                         try
                         {
                             var s = ProxyConfigManager.Load();
@@ -263,9 +301,17 @@ namespace WifiHotspot
                         }
                         catch (Exception ex) { msgs.Add("自动启动异常: " + ex.Message); }
                     }
+                    else
+                    {
+                        SetError("热点启动失败", result.Message);
+                    }
                 }
-                catch (Exception ex) { msgs.Add("启动热点时发生异常: " + ex.Message); }
-                Application.Current.Dispatcher.BeginInvoke(new Action(delegate { StatusLine = string.Join("\n", msgs.ToArray()); _opBusy = false; Refresh(); }));
+                catch (Exception ex)
+                {
+                    SetError("热点启动失败", "启动热点时发生异常: " + ex.Message);
+                }
+                string summary = ok && msgs.Count > 0 ? msgs[0] : (ok ? "热点已启动。" : "启动失败，详情见错误卡。");
+                Application.Current.Dispatcher.BeginInvoke(new Action(delegate { StatusLine = summary; _opBusy = false; Refresh(); }));
             });
         }
 
@@ -277,8 +323,9 @@ namespace WifiHotspot
             Task.Run(delegate
             {
                 var msgs = new List<string>();
-                try { var r = _manager.Stop(); msgs.Add(r.Success ? r.Message : "热点停止失败: " + r.Message); }
-                catch (Exception ex) { msgs.Add("热点停止失败: " + ex.Message); }
+                bool ok = false;
+                try { var r = _manager.Stop(); ok = r.Success; if (ok) msgs.Add(Summarize(r.Message)); else SetError("停止热点失败", r.Message); }
+                catch (Exception ex) { SetError("停止热点失败", "热点停止失败: " + ex.Message); }
                 try { msgs.Add(ProxyProcessManager.Stop()); } catch (Exception ex) { msgs.Add("代理停止失败: " + ex.Message); }
                 try { msgs.Add(IPv6Guard.Stop().Message); } catch (Exception ex) { msgs.Add("IPv6 封禁停止失败: " + ex.Message); }
                 try { msgs.Add(PortalGuard.Stop().Message); } catch (Exception ex) { msgs.Add("Portal 封堵停止失败: " + ex.Message); }
@@ -286,7 +333,8 @@ namespace WifiHotspot
                 try { msgs.Add(TrafficMonitor.Shared.Stop().Message); } catch (Exception ex) { msgs.Add("核心监控停止失败: " + ex.Message); }
                 try { msgs.Add(DnsMonitor.Shared.Stop().Message); } catch (Exception ex) { msgs.Add("DNS 监控停止失败: " + ex.Message); }
                 try { msgs.Add(NetworkNormalizer.Shared.Stop().Message); } catch (Exception ex) { msgs.Add("网络层归一化停止失败: " + ex.Message); }
-                Application.Current.Dispatcher.BeginInvoke(new Action(delegate { StatusLine = string.Join("\n", msgs.ToArray()); _opBusy = false; Refresh(); }));
+                string summary = ok ? "热点已停止。" : "停止失败，详情见错误卡。";
+                Application.Current.Dispatcher.BeginInvoke(new Action(delegate { StatusLine = summary; _opBusy = false; Refresh(); }));
             });
         }
 

@@ -319,6 +319,12 @@
                             Click="MinButton_Click" Style="{StaticResource MaterialDesignFlatButton}" Foreground="{DynamicResource MaterialDesignBody}">
                         <Button.Content>&#x2013;</Button.Content>
                     </Button>
+                    <Button Width="38" Height="30" Cursor="Hand" Margin="0,0,4,0"
+                            Click="MaxButton_Click" Style="{StaticResource MaterialDesignFlatButton}" Foreground="{DynamicResource MaterialDesignBody}">
+                        <Button.Content>
+                            <materialDesign:PackIcon x:Name="MaxIcon" Kind="WindowMaximize" Width="14" Height="14"/>
+                        </Button.Content>
+                    </Button>
                     <Button Width="38" Height="30" FontSize="14" Cursor="Hand"
                             Click="CloseButton_Click" Style="{StaticResource MaterialDesignFlatButton}" Foreground="{DynamicResource MaterialDesignBody}">
                         <Button.Content>&#x2715;</Button.Content>
@@ -356,7 +362,7 @@
                 </Grid>
 
                 <!-- 内容区 -->
-                <Grid Grid.Column="1">
+                <Grid Grid.Column="1" Margin="0,0,10,0">
                     <!-- 仪表盘页 -->
                     <Grid x:Name="PageDashboard">
                         <ScrollViewer Margin="32,4,32,28" VerticalScrollBarVisibility="Auto">
@@ -381,6 +387,16 @@
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                         <StackPanel VerticalAlignment="Center">
                                             <Border CornerRadius="10" Background="#A2BEEB" Padding="12,5" HorizontalAlignment="Left">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="#A2BEEB"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Dash.HasError}" Value="True">
+                                                                <Setter Property="Background" Value="#FFB4AB"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
                                                 <TextBlock Text="{Binding Dash.HeroChip}" FontSize="12" FontWeight="SemiBold" Foreground="#142D4C"/>
                                             </Border>
                                             <TextBlock Text="{Binding Dash.HeroMain}" FontSize="32" FontWeight="Bold" Margin="0,12,0,0" Foreground="#142D4C"/>
@@ -466,7 +482,54 @@
                                         </ItemsControl>
                                     </Grid>
                                 </Border>
-                                <TextBlock Text="{Binding Dash.StatusLine}" Margin="2,14,2,0" FontSize="12" Foreground="{DynamicResource MaterialDesignBodyLight}" TextWrapping="Wrap"/>
+                                <StackPanel Margin="2,14,2,0">
+                                    <TextBlock Text="{Binding Dash.StatusLine}" FontSize="12" Foreground="{DynamicResource MaterialDesignBodyLight}" TextWrapping="Wrap">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Dash.HasError}" Value="True">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <!-- 错误卡：仅失败时显示，替换裸文本日志 -->
+                                    <Border CornerRadius="20" Background="#3A2E18" Padding="20,14" Margin="0,0,0,0">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Dash.HasError}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                <materialDesign:PackIcon Kind="AlertCircleOutline" Width="22" Height="22" VerticalAlignment="Center" Foreground="#D4B56A"/>
+                                                <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Dash.ErrorTitle}" FontSize="14" FontWeight="SemiBold" Foreground="#F0E6D0"/>
+                                                    <TextBlock Text="{Binding Dash.ErrorSummary}" FontSize="12" Margin="0,3,0,0" Foreground="#C9B88A" TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Content="复制日志" Width="100" Height="34" Margin="0,0,8,0" Padding="12,0" Cursor="Hand" Click="CopyError_Click" Style="{StaticResource HeroSecondaryButton}" FontSize="12"/>
+                                                    <Button x:Name="ToggleErrorBtn" Content="展开详情" Width="100" Height="34" Padding="12,0" Cursor="Hand" Click="ToggleError_Click" Style="{StaticResource HeroGhostButton}" FontSize="12"/>
+                                                </StackPanel>
+                                            </Grid>
+                                            <StackPanel x:Name="ErrorDetailPanel" Visibility="Collapsed" Margin="0,12,0,0">
+                                                <Border CornerRadius="10" Background="#0B1214" Padding="12">
+                                                    <TextBox Text="{Binding Dash.ErrorDetail}" IsReadOnly="True" TextWrapping="Wrap"
+                                                             Background="Transparent" BorderThickness="0" FontFamily="Consolas" FontSize="11.5"
+                                                             Foreground="#C9B88A" MaxHeight="260" VerticalScrollBarVisibility="Auto"/>
+                                                </Border>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>

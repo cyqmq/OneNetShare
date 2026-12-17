@@ -104,11 +104,35 @@ namespace WifiHotspot
         }
         private void MinButton_Click(object sender, RoutedEventArgs e) { WindowState = WindowState.Minimized; }
         private void CloseButton_Click(object sender, RoutedEventArgs e) { Close(); }
+        private void MaxButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
+            else WindowState = WindowState.Maximized;
+            UpdateMaxIcon();
+        }
+        private void UpdateMaxIcon()
+        {
+            if (MaxIcon == null) return;
+            MaxIcon.Kind = WindowState == WindowState.Maximized
+                ? MaterialDesignThemes.Wpf.PackIconKind.WindowRestore
+                : MaterialDesignThemes.Wpf.PackIconKind.WindowMaximize;
+        }
 
         // ---- 仪表盘 ----
         private void Start_Click(object sender, RoutedEventArgs e) { Dash.StartHotspot(); }
         private void Stop_Click(object sender, RoutedEventArgs e) { Dash.StopHotspot(); }
         private void Refresh_Click(object sender, RoutedEventArgs e) { Dash.Refresh(); }
+        private void CopyError_Click(object sender, RoutedEventArgs e)
+        {
+            try { Clipboard.SetText(Dash.ErrorDetail ?? ""); Dash.StatusLine = "错误日志已复制到剪贴板。"; }
+            catch { }
+        }
+        private void ToggleError_Click(object sender, RoutedEventArgs e)
+        {
+            bool show = ErrorDetailPanel.Visibility != Visibility.Visible;
+            ErrorDetailPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            ToggleErrorBtn.Content = show ? "收起详情" : "展开详情";
+        }
 
         // ---- 配置页 ----
         private void PasswordInput_PasswordChanged(object sender, RoutedEventArgs e)
