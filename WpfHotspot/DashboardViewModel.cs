@@ -35,6 +35,7 @@ namespace WifiHotspot
         private readonly string _configPath;
         private volatile bool _refreshBusy;
         private volatile bool _opBusy;
+        private bool _companionSyncDone;
         private int _lastClientCount;
 
         // 热点配置页（共享 SSID/网卡选择）；由 MainWindow 注入
@@ -184,6 +185,11 @@ namespace WifiHotspot
             bool transitioning = snap.Status == HotspotStatus.Starting || snap.Status == HotspotStatus.Stopping;
             bool configured = !string.IsNullOrWhiteSpace(Ssid) && Password != null && Password.Length >= 8;
 
+            // 配套模块自动同步：热点运行中但配套模块未运行（外部/遗留热点，或程序启动时漏启）
+            // → 每个运行会话只补启动一次，避免每 2 秒轮询重复尝试。
+            if (!running) _companionSyncDone = false;
+            else if (!_companionSyncDone) { _companionSyncDone = true; SyncCompanions(); }
+
             // Hero 主状态（仅真正故障用异常；其余统一待配置/待启动/状态未知/运行中）
             // 启动/停止失败时优先同步为「启动失败」错误态（不再停留在状态未知）
             string main, chip;
@@ -294,6 +300,9 @@ namespace WifiHotspot
                         {
                             var s = ProxyConfigManager.Load();
                             if (s.AutoStartProxy) msgs.Add(ProxyProcessManager.Start(ProxyConfigManager.DefaultConfigPath));
+                            // 网络层归一化（WinForms ApplyFeatureRuntime 有，WPF 启动路径曾漏）
+                            if (s.NetworkEnabled && !s.TunEnabled && !wired)
+                            { var r = WifiHotspot.NetworkNormalizer.Shared.Start(s); msgs.Add(r.Message); }
                             if (s.IPv6GuardEnabled) { var r = IPv6Guard.Start("block", 0); msgs.Add(r.Message); }
                             if (s.PortalBlockEnabled) { var r = PortalGuard.Start(s.PortalPrimaryIP, s.PortalSecondaryIP, 0); msgs.Add(r.Message); }
                             if (s.OutboundGuardEnabled && !s.TunEnabled) { var r = OutboundGuard.Start(s, 0); msgs.Add(r.Message); }
@@ -336,6 +345,64 @@ namespace WifiHotspot
                 string summary = ok ? "热点已停止。" : "停止失败，详情见错误卡。";
                 Application.Current.Dispatcher.BeginInvoke(new Action(delegate { StatusLine = summary; _opBusy = false; Refresh(); }));
             });
+        }
+
+        // ---- 配套模块自动同步（热点运行中但模块缺失时补启动）----
+        private void SyncCompanions()
+        {
+            Task.Run(delegate
+            {
+                try
+                {
+                    ProxySettings s = ProxyConfigManager.Load();
+                    bool wired = Config != null && Config.IsWiredMode;
+                    var msgs = new List<string>();
+                    bool wantNetwork = s.NetworkEnabled && !s.TunEnabled && !wired;
+                    if (wantNetwork && !WifiHotspot.NetworkNormalizer.Shared.IsRunning)
+                        msgs.Add(WifiHotspot.NetworkNormalizer.Shared.Start(s).Message);
+                    bool wantMonitor = s.MonitorEnabled && (s.MonitorTtl || s.MonitorDns);
+                    if (wantMonitor && !WifiHotspot.TrafficMonitor.Shared.IsRunning)
+                        msgs.Add(WifiHotspot.TrafficMonitor.Shared.Start(s).Message);
+                    if (s.IPv6GuardEnabled && !WifiHotspot.IPv6Guard.IsRunning)
+                    {
+                        if (ProxyDiagnostics.FindHotspotGlobalIPv6().Count > 0)
+                            msgs.Add(WifiHotspot.IPv6Guard.Start(s.IPv6Policy, ResolveHotspotInterfaceIndex()).Message);
+                        else
+                            msgs.Add("未检测到公网 IPv6，IPv6 封禁按设计暂不启用。");
+                    }
+                    if (s.PortalBlockEnabled && !WifiHotspot.PortalGuard.IsRunning)
+                    {
+                        if (string.IsNullOrWhiteSpace(s.PortalPrimaryIP) && string.IsNullOrWhiteSpace(s.PortalSecondaryIP))
+                            msgs.Add("Portal 封堵已开启但未配置主/备 IP，请在高级代理设置中填写。");
+                        else
+                            msgs.Add(WifiHotspot.PortalGuard.Start(s.PortalPrimaryIP, s.PortalSecondaryIP, ResolveHotspotInterfaceIndex()).Message);
+                    }
+                    if (s.OutboundGuardEnabled && !WifiHotspot.OutboundGuard.IsRunning)
+                    {
+                        if (s.TunEnabled)
+                            msgs.Add("全局 TUN 模式由代理层执行出站封堵。");
+                        else
+                            msgs.Add(WifiHotspot.OutboundGuard.Start(s, ResolveHotspotInterfaceIndex()).Message);
+                    }
+                    if (msgs.Count > 0)
+                        Application.Current.Dispatcher.BeginInvoke(new Action(delegate { StatusLine = string.Join(" · ", msgs.ToArray()); Refresh(); }));
+                }
+                catch (Exception ex)
+                {
+                    Application.Current.Dispatcher.BeginInvoke(new Action(delegate { StatusLine = "配套模块同步失败: " + ex.Message; }));
+                }
+            });
+        }
+
+        private int ResolveHotspotInterfaceIndex()
+        {
+            try
+            {
+                var hotspot = _manager.GetHostedNetworkAdapter();
+                if (hotspot == null) return 0;
+                return IcsManager.GetInterfaceIndex(hotspot.Id, hotspot.Name, hotspot.Description);
+            }
+            catch { return 0; }
         }
 
         private class Snapshot
