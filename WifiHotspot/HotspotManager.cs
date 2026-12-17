@@ -1624,13 +1624,13 @@ namespace WifiHotspot
             if (!list.Contains(value)) list.Add(value);
         }
 
-        // 比较两个 DNS 服务器列表是否相同（忽略大小写与顺序敏感）。
+        // 比较两个 DNS 服务器列表是否相同（集合比较，忽略顺序；避免探测顺序变化导致无谓重写）。
         private static bool SameDnsList(List<string> a, List<string> b)
         {
             if (a == null || b == null) return a == b;
             if (a.Count != b.Count) return false;
-            for (int i = 0; i < a.Count; i++)
-                if (!string.Equals(a[i], b[i], StringComparison.OrdinalIgnoreCase)) return false;
+            foreach (string s in a)
+                if (!b.Contains(s)) return false;
             return true;
         }
 

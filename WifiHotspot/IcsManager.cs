@@ -288,7 +288,14 @@ namespace WifiHotspot
             for (int i = 1; i < servers.Count && i < 3; i++)
             {
                 var extra = RunCommand("netsh", "interface ipv4 add dnsservers name=" + name + " " + servers[i] + " index=" + (i + 1));
-                if (!extra.Success) return extra;
+                if (!extra.Success)
+                {
+                    // netsh add dnsservers 对已存在的服务器报"此对象已在列表中"——可忽略（DNS 已生效）。
+                    string m = extra.Message;
+                    if (m.IndexOf("已在列表", StringComparison.Ordinal) < 0 &&
+                        m.IndexOf("already exists", StringComparison.OrdinalIgnoreCase) < 0)
+                        return extra;
+                }
             }
             result.Message = "已将 DNS 写入网卡 " + adapter.Name + ": " + string.Join(", ", servers.ToArray());
             return result;

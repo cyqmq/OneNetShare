@@ -135,8 +135,14 @@ namespace WifiHotspot
 
         private static IntPtr OpenLayer(int layer)
         {
+            // 排除 DNS（UDP 53）：DNS 无需 TTL/IPID 归一化（那是给 TCP 指纹用的），
+            // 且实测开启网络层归一化后 UDP 53 查询被改写破坏导致 nslookup 超时
+            // （电脑与转发器上游均解析失败）。DNS 包直接放行，不参与归一化。
+            string notDns = " and not (udp and (udp.DstPort == 53 or udp.SrcPort == 53))";
             // NETWORK_FORWARD(1) 层无 outbound/inbound 关键字；NETWORK(0) 层用 outbound 限本机出站
-            string filter = layer == LayerNetworkForward ? "(ip or ipv6)" : "outbound and (ip or ipv6)";
+            string filter = layer == LayerNetworkForward
+                ? "(ip or ipv6)" + notDns
+                : "outbound and (ip or ipv6)" + notDns;
             int err; string repair;
             IntPtr handle = WinDivertHelper.Open(filter, layer, 0, 0, out err, out repair);
             if (handle == IntPtr.Zero || handle == new IntPtr(-1))
