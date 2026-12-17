@@ -37,6 +37,9 @@ namespace WifiHotspot
         private volatile bool _opBusy;
         private int _lastClientCount;
 
+        // 热点配置页（共享 SSID/网卡选择）；由 MainWindow 注入
+        public ConfigViewModel Config { get; set; }
+
         public ObservableCollection<FeatureBadge> Features { get; } = new ObservableCollection<FeatureBadge>();
         public ObservableCollection<string> Devices { get; } = new ObservableCollection<string>();
 
@@ -180,10 +183,11 @@ namespace WifiHotspot
                 snap.ProxyRunning ? OkColor : snap.Settings.Enabled ? InfoColor : DisColor,
                 snap.ProxyRunning ? OkBack : snap.Settings.Enabled ? InfoBack : DisBack);
             string netState;
+            string netMsg = snap.NetworkMessage ?? string.Empty;
             if (snap.NetworkRunning) netState = "运行中";
-            else if (snap.NetworkMessage.Contains("未启用")) netState = "已关闭";
-            else if (snap.NetworkMessage.Contains("WinDivert")) netState = "缺 WinDivert";
-            else if (snap.NetworkMessage.Contains("管理员")) netState = "需管理员";
+            else if (netMsg.Contains("未启用")) netState = "已关闭";
+            else if (netMsg.Contains("WinDivert")) netState = "缺 WinDivert";
+            else if (netMsg.Contains("管理员")) netState = "需管理员";
             else netState = snap.Settings.NetworkEnabled ? "未运行" : "已关闭";
             AddFeature("网络层", "转发归一化", netState, netState == "运行中" ? OkColor : netState == "已关闭" ? DisColor : WarnColor,
                 netState == "运行中" ? OkBack : netState == "已关闭" ? DisBack : WarnBack);
@@ -224,13 +228,23 @@ namespace WifiHotspot
             if (Password == null || Password.Length < 8) { StatusLine = "密码长度必须至少 8 位。"; return; }
             _opBusy = true; CanStart = false; CanStop = false;
             string ssid = Ssid, pw = Password;
+            // 从配置页读取网卡/拓扑（注入则用之，否则默认）
+            ConfigViewModel cfg = Config;
+            IcsManager.NetworkAdapterInfo upstream = null, wireless = null;
+            bool wired = cfg != null && cfg.IsWiredMode;
+            if (cfg != null)
+            {
+                if (cfg.SelectedUpstream != null) upstream = cfg.SelectedUpstream.Adapter;
+                if (cfg.SelectedWireless != null) wireless = cfg.SelectedWireless.Adapter;
+            }
             StatusLine = "正在启动热点，请稍候...";
             Task.Run(delegate
             {
                 var msgs = new List<string>();
                 try
                 {
-                    var result = _manager.Start(null, ssid, pw);
+                    var result = wired ? _manager.StartWiredWifi(upstream, wireless, ssid, pw)
+                                       : _manager.Start(upstream, ssid, pw);
                     msgs.Add(result.Message);
                     if (result.Success)
                     {

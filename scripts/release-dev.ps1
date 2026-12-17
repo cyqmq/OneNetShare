@@ -86,6 +86,7 @@ foreach ($arch in @("x64","x86")) {
     Copy-Item (Join-Path $repo "WpfHotspot\bin\$arch\Release\WpfHotspot.exe") (Join-Path $stage "WpfHotspot.exe") -Force
     Copy-Item (Join-Path $repo "WpfHotspot\bin\$arch\Release\MaterialDesignThemes.Wpf.dll") (Join-Path $stage "MaterialDesignThemes.Wpf.dll") -Force
     Copy-Item (Join-Path $repo "WpfHotspot\bin\$arch\Release\MaterialDesignColors.dll") (Join-Path $stage "MaterialDesignColors.dll") -Force
+    Copy-Item (Join-Path $repo "WpfHotspot\bin\$arch\Release\Microsoft.Xaml.Behaviors.dll") (Join-Path $stage "Microsoft.Xaml.Behaviors.dll") -Force
     Write-Host "== staged $arch =="
 }
 

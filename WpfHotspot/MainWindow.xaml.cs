@@ -1,58 +1,108 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace WifiHotspot
 {
     public partial class MainWindow : Window
     {
-        private readonly DashboardViewModel _vm = new DashboardViewModel();
+        public DashboardViewModel Dash { get; private set; }
+        public ConfigViewModel Config { get; private set; }
         private readonly DispatcherTimer _timer;
+        private readonly List<Button> _navButtons = new List<Button>();
 
         public MainWindow()
         {
             InitializeComponent();
-            DataContext = _vm;
+            Dash = new DashboardViewModel();
+            Config = new ConfigViewModel();
+            Dash.Config = Config;
+            DataContext = this;
+
+            _navButtons.Add(NavDashboard);
+            _navButtons.Add(NavConfig);
             _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-            _timer.Tick += delegate { _vm.Refresh(); };
-            Loaded += delegate { _vm.Refresh(); _timer.Start(); };
+            _timer.Tick += delegate { Dash.Refresh(); };
+
+            Loaded += delegate
+            {
+                PasswordInput.Password = Config.Password ?? "";
+                Dash.Refresh();
+                Config.RefreshAdapters();
+                _timer.Start();
+                ShowPage("dashboard");
+            };
             Closed += delegate { _timer.Stop(); };
         }
 
-        // 标题栏按下：拖拽移动窗口（无系统标题栏时自绘标题栏需 DragMove）
+        // ---- 导航 ----
+        private void Nav_Click(object sender, RoutedEventArgs e)
+        {
+            ShowPage((string)((Button)sender).Tag);
+        }
+
+        private void ShowPage(string key)
+        {
+            PageDashboard.Visibility = key == "dashboard" ? Visibility.Visible : Visibility.Collapsed;
+            PageConfig.Visibility = key == "config" ? Visibility.Visible : Visibility.Collapsed;
+            PagePlaceholder.Visibility = (key == "dashboard" || key == "config") ? Visibility.Collapsed : Visibility.Visible;
+            if (PagePlaceholder.Visibility == Visibility.Visible)
+                PlaceholderTitle.Text = "「" + PlaceholderTitleFor(key) + "」待迁移";
+            foreach (Button b in _navButtons)
+            {
+                bool sel = (string)b.Tag == key;
+                b.Background = sel ? new SolidColorBrush(Color.FromRgb(0x1C, 0x2E, 0x33)) : Brushes.Transparent;
+                b.Foreground = (Brush)new BrushConverter().ConvertFromString(sel ? "#F0F6F8" : "#8FA3A8");
+                b.FontWeight = sel ? FontWeights.SemiBold : FontWeights.Normal;
+            }
+        }
+
+        private static string PlaceholderTitleFor(string key)
+        {
+            switch (key)
+            {
+                case "features": return "功能开关";
+                case "monitor": return "运行监控";
+                case "proxy": return "代理设置";
+                case "env": return "环境检测";
+                default: return "页面";
+            }
+        }
+
+        // ---- 标题栏 ----
         private void TitleBar_MouseDown(object sender, MouseButtonEventArgs e)
         {
             if (e.ChangedButton == MouseButton.Left && e.ButtonState == MouseButtonState.Pressed)
             {
                 try { DragMove(); }
-                catch { /* 拖拽过程中被系统接管时忽略 */ }
+                catch { }
             }
         }
+        private void MinButton_Click(object sender, RoutedEventArgs e) { WindowState = WindowState.Minimized; }
+        private void CloseButton_Click(object sender, RoutedEventArgs e) { Close(); }
 
-        private void MinButton_Click(object sender, RoutedEventArgs e)
+        // ---- 仪表盘 ----
+        private void Start_Click(object sender, RoutedEventArgs e) { Dash.StartHotspot(); }
+        private void Stop_Click(object sender, RoutedEventArgs e) { Dash.StopHotspot(); }
+        private void Refresh_Click(object sender, RoutedEventArgs e) { Dash.Refresh(); }
+
+        // ---- 配置页 ----
+        private void PasswordInput_PasswordChanged(object sender, RoutedEventArgs e)
         {
-            WindowState = WindowState.Minimized;
+            Config.Password = PasswordInput.Password;
         }
-
-        private void CloseButton_Click(object sender, RoutedEventArgs e)
+        private void RefreshAdapters_Click(object sender, RoutedEventArgs e)
         {
-            Close();
+            Config.RefreshAdapters();
         }
-
-        private void Start_Click(object sender, RoutedEventArgs e)
+        private void SaveConfig_Click(object sender, RoutedEventArgs e)
         {
-            _vm.StartHotspot();
-        }
-
-        private void Stop_Click(object sender, RoutedEventArgs e)
-        {
-            _vm.StopHotspot();
-        }
-
-        private void Refresh_Click(object sender, RoutedEventArgs e)
-        {
-            _vm.Refresh();
+            Config.Save();
+            Dash.Refresh();
         }
     }
 }

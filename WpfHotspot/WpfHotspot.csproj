@@ -76,6 +76,9 @@
     <Reference Include="MaterialDesignColors">
       <HintPath>..\packages\MaterialDesignColors.2.1.4\lib\net462\MaterialDesignColors.dll</HintPath>
     </Reference>
+    <Reference Include="Microsoft.Xaml.Behaviors">
+      <HintPath>..\packages\Microsoft.Xaml.Behaviors.Wpf.1.1.39\lib\net45\Microsoft.Xaml.Behaviors.dll</HintPath>
+    </Reference>
   </ItemGroup>
   <ItemGroup>
     <ApplicationDefinition Include="App.xaml">
@@ -95,6 +98,7 @@
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="DashboardViewModel.cs" />
+    <Compile Include="ConfigViewModel.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <!-- 链接 WinForms 项目中的纯业务逻辑（无 UI 依赖，可复用） -->
     <Compile Include="..\WifiHotspot\HotspotManager.cs">
