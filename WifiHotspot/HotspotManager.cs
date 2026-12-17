@@ -987,7 +987,17 @@ namespace WifiHotspot
             {
                 var modern = MobileHotspotManager.Start(ssid, password);
                 if (modern.Success)
+                {
+                    // 移动热点默认由系统「共享连接」设置下发 DHCP；程序主动强制 ICS，
+                    // 确保客户端 DHCP 租约完整（IP+网关+DNS），不依赖系统手动设置。
+                    var hotspot = FindMobileHotspotAdapter();
+                    var ics = EnsureMobileHotspotSharing(internetAdapter, hotspot);
+                    if (ics.Success && !string.IsNullOrEmpty(ics.Message))
+                        modern.Message += "\n" + ics.Message;
+                    else if (!ics.Success)
+                        modern.Message += "\n" + ics.Message;
                     return modern;
+                }
                 string hint = string.IsNullOrWhiteSpace(modern.Message) || modern.Message.IndexOf("配置文件", StringComparison.OrdinalIgnoreCase) >= 0
                     ? "建议: 打开 设置 → 网络和 Internet → 移动热点，确认已选择共享的互联网连接，然后重试。"
                     : "建议: 检查 设置 → 网络和 Internet → 移动热点 的共享连接配置，然后重试。";
@@ -1085,8 +1095,15 @@ namespace WifiHotspot
                 var modern = MobileHotspotManager.Start(ssid, password);
                 if (modern.Success)
                 {
+                    // 强制 ICS：公共=有线入口，专用=移动热点虚拟网卡（排除用户所选物理卡，避免误共享）。
+                    var hotspot = FindMobileHotspotAdapter(wirelessAdapter) ?? wirelessAdapter;
+                    var ics = EnsureMobileHotspotSharing(wiredAdapter, hotspot);
                     modern.Message = "有线入口 → 无线热点 已启动（Windows 移动热点）。\n上行: " + wiredAdapter.Name +
                                      "\n热点: " + wirelessAdapter.Name + "\n" + dns.Message + "\n" + modern.Message;
+                    if (!ics.Success)
+                        modern.Message += "\n" + ics.Message;
+                    else if (!string.IsNullOrEmpty(ics.Message))
+                        modern.Message += "\n" + ics.Message;
                     return modern;
                 }
                 return new HotspotResult
@@ -1332,6 +1349,94 @@ namespace WifiHotspot
                 }
             }
             return null;
+        }
+
+        // 移动热点的虚拟网卡（Windows 10/11 移动热点创建，区别于承载网络虚拟网卡）。
+        // 移动热点启动后必须把它作为 ICS 专用侧共享，否则客户端 DHCP 租约缺网关/DNS。
+        public IcsManager.NetworkAdapterInfo FindMobileHotspotAdapter(IcsManager.NetworkAdapterInfo exclude = null)
+        {
+            var adapters = _ics.GetNetworkAdapters();
+            bool IsExcluded(IcsManager.NetworkAdapterInfo a)
+            {
+                if (exclude == null) return false;
+                return (a.Id != null && string.Equals(a.Id, exclude.Id, StringComparison.OrdinalIgnoreCase)) ||
+                       (a.Name != null && string.Equals(a.Name, exclude.Name, StringComparison.OrdinalIgnoreCase));
+            }
+
+            // 1) 优先找 ICS 网关 IP（Windows 移动热点默认 192.168.137.x / 192.168.173.x）
+            foreach (var a in adapters)
+            {
+                if (IsExcluded(a)) continue;
+                if (HasAdapterIp(a, "192.168.137.", "192.168.173.")) return a;
+            }
+            // 2) 描述含 Wi-Fi Direct / Hosted Network / 承载网络
+            foreach (var a in adapters)
+            {
+                if (IsExcluded(a)) continue;
+                if (a.Description.IndexOf("Wi-Fi Direct", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    a.Description.IndexOf("Hosted Network", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    a.Description.IndexOf("承载网络", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    a.Description.IndexOf("Microsoft Wi-Fi", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return a;
+            }
+            // 3) 名称形如 "WLAN 2"/"WLAN 3"（物理卡 "WLAN" 之外的虚拟热点卡）
+            foreach (var a in adapters)
+            {
+                if (IsExcluded(a)) continue;
+                if (System.Text.RegularExpressions.Regex.IsMatch(a.Name ?? string.Empty, @"^WLAN\s*\d+", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                    return a;
+            }
+            // 4) Local Area Connection* / 本地连接*
+            foreach (var a in adapters)
+            {
+                if (IsExcluded(a)) continue;
+                if (a.Name.StartsWith("Local Area Connection*", StringComparison.OrdinalIgnoreCase) ||
+                    a.Name.StartsWith("本地连接*", StringComparison.OrdinalIgnoreCase))
+                    return a;
+            }
+            return null;
+        }
+
+        private static bool HasAdapterIp(IcsManager.NetworkAdapterInfo adapter, params string[] prefixes)
+        {
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                bool same = (!string.IsNullOrEmpty(adapter.Id) &&
+                             string.Equals(nic.Id, adapter.Id, StringComparison.OrdinalIgnoreCase)) ||
+                            string.Equals(nic.Name, adapter.Name, StringComparison.OrdinalIgnoreCase) ||
+                            (!string.IsNullOrEmpty(adapter.Description) &&
+                             string.Equals(nic.Description, adapter.Description, StringComparison.OrdinalIgnoreCase));
+                if (!same) continue;
+                foreach (var unicast in nic.GetIPProperties().UnicastAddresses)
+                {
+                    if (unicast.Address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
+                    string ip = unicast.Address.ToString();
+                    foreach (string p in prefixes)
+                        if (ip.StartsWith(p, StringComparison.Ordinal)) return true;
+                }
+            }
+            return false;
+        }
+
+        // 移动热点启动后强制 ICS 共享（公共=上游，专用=热点虚拟网卡），确保 DHCP 租约含网关+DNS。
+        // 返回 null 表示无需/无法配置（已成功时 Message 为空，失败时给出原因）。
+        private HotspotResult EnsureMobileHotspotSharing(IcsManager.NetworkAdapterInfo internetAdapter, IcsManager.NetworkAdapterInfo hotspotAdapter)
+        {
+            if (internetAdapter == null)
+                return new HotspotResult { Success = true, Message = string.Empty };
+            if (hotspotAdapter == null)
+                return new HotspotResult { Success = false, Message = "未找到移动热点虚拟网卡，无法为客户端下发网关/DNS。" };
+
+            var icsResult = _ics.EnableSharing(internetAdapter.Id, hotspotAdapter.Id);
+            if (icsResult.Success)
+            {
+                _activeUpstreamId = internetAdapter.Id;
+                _activePrivateId = hotspotAdapter.Id;
+                return new HotspotResult { Success = true, Message = "ICS 共享已启用（" + internetAdapter.Name + " → " + hotspotAdapter.Name + "）" };
+            }
+            return new HotspotResult { Success = false, Message = "ICS 共享设置失败: " + icsResult.Message +
+                "\nICS 负责给手机下发网关与 DNS；未成功时客户端 DHCP 租约不完整。" +
+                "\n请到 控制面板 → 网络连接 → 右键当前上网网卡 → 属性 → 共享 中手动勾选共享。" };
         }
 
         public List<string> GetConnectedClients()
