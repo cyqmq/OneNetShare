@@ -14,5 +14,5 @@ using System.Windows;
 [assembly: ComVisible(false)]
 [assembly: Guid("A1B2C3D4-1234-5678-90AB-CDEF12345678")]
 [assembly: ThemeInfo(ResourceDictionaryLocation.None, ResourceDictionaryLocation.SourceAssembly)]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.2.0")]
+[assembly: AssemblyFileVersion("1.1.2.0")]

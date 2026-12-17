@@ -16,6 +16,7 @@ namespace WifiHotspot
         public SettingsViewModel S { get; private set; }
         public MonitorViewModel Mon { get; private set; }
         public EnvironmentViewModel Env { get; private set; }
+        public AboutViewModel About { get; private set; }
         private string _currentPage = "dashboard";
         private readonly DispatcherTimer _timer;
         private readonly List<Button> _navButtons = new List<Button>();
@@ -29,6 +30,7 @@ namespace WifiHotspot
             S = new SettingsViewModel();
             Mon = new MonitorViewModel();
             Env = new EnvironmentViewModel();
+            About = new AboutViewModel();
             Dash.Config = Config;
             DataContext = this;
 
@@ -64,7 +66,8 @@ namespace WifiHotspot
             PageSettings.Visibility = key == "proxy" ? Visibility.Visible : Visibility.Collapsed;
             PageMonitor.Visibility = key == "monitor" ? Visibility.Visible : Visibility.Collapsed;
             PageEnv.Visibility = key == "env" ? Visibility.Visible : Visibility.Collapsed;
-            bool known = key == "dashboard" || key == "config" || key == "features" || key == "proxy" || key == "monitor" || key == "env";
+            PageAbout.Visibility = key == "about" ? Visibility.Visible : Visibility.Collapsed;
+            bool known = key == "dashboard" || key == "config" || key == "features" || key == "proxy" || key == "monitor" || key == "env" || key == "about";
             PagePlaceholder.Visibility = known ? Visibility.Collapsed : Visibility.Visible;
             if (PagePlaceholder.Visibility == Visibility.Visible)
                 PlaceholderTitle.Text = "「" + PlaceholderTitleFor(key) + "」待迁移";
@@ -185,6 +188,22 @@ namespace WifiHotspot
         private void RunEnv_Click(object sender, RoutedEventArgs e)
         {
             Env.Run(Config.Ssid, Config.Password, Dash.HeroMain);
+        }
+
+        // ---- 关于 ----
+        private void CheckUpdate_Click(object sender, RoutedEventArgs e)
+        {
+            About.CheckUpdate();
+        }
+        private void OpenDownload_Click(object sender, RoutedEventArgs e)
+        {
+            About.OpenDownload();
+        }
+        private void Uninstall_Click(object sender, RoutedEventArgs e)
+        {
+            MessageBoxResult r = MessageBox.Show(this, "确定卸载 OneNetShare？\n将停止热点/代理/驱动服务并删除程序目录。", "卸载确认", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (r != MessageBoxResult.Yes) return;
+            About.Uninstall();
         }
     }
 }
