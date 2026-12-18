@@ -257,6 +257,12 @@ func (l *Loader) applyDefaults(cfg *Config) {
 	if cfg.Mode == "" {
 		cfg.Mode = "redirect"
 	}
+	// 透明重定向（redirect/tproxy）依赖 IP_TRANSPARENT/OriginalDst，仅 Linux 支持。
+	// Windows 上 config.json 若残留 redirect（手动改过/来自 Linux 配置），代理每次连接
+	// 都会报「获取原始目标失败」并关闭，手机流量无法转发。Windows 强制 forward。
+	if runtime.GOOS == "windows" && (cfg.Mode == "redirect" || cfg.Mode == "tproxy") {
+		cfg.Mode = "forward"
+	}
 	if cfg.ListenHTTP == "" {
 		cfg.ListenHTTP = "0.0.0.0:18080"
 	}
