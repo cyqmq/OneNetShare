@@ -429,7 +429,13 @@ namespace WifiHotspot
 
             SetBool(deviceforge, "enabled", settings.DeviceForgeEnabled);
             SetBool(deviceforge, "headers", settings.Headers);
-            SetBool(GetOrCreateDict(deviceforge, "udp"), "enabled", settings.Udp);
+            var udpDict = GetOrCreateDict(deviceforge, "udp");
+            SetBool(udpDict, "enabled", settings.Udp);
+            // TUN 全局接管时，DeviceForge 必须重建转发所有 UDP 会话（微信/抖音等 App 的
+            // UDP 信令、QUIC、音视频不在 53/123/5353/67/68 白名单内，若不 all_ports 会被
+            // allowed() 当「未知 UDP」丢弃，表现为浏览器(走 TCP 代理)正常但微信/抖音不通）。
+            // 非 TUN 模式保持白名单（只重建 DNS/NTP/mDNS/DHCP），避免误拦其它 UDP。
+            SetBool(udpDict, "all_ports", settings.TunEnabled);
             IDictionary<string, object> dnsSettings = GetOrCreateDict(deviceforge, "dns");
             SetBool(dnsSettings, "enabled", settings.Dns);
             SetBool(dnsSettings, "embedded", settings.DnsEmbedded);
