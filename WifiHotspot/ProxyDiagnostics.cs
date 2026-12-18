@@ -480,7 +480,7 @@ namespace WifiHotspot
                 return;
             }
 
-            int showStart = Math.Max(0, evidence.Count - 80);
+            int showStart = Math.Max(0, evidence.Count - 300);
             for (int i = showStart; i < evidence.Count; i++)
                 lines.Add(evidence[i]);
 
