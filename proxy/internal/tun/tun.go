@@ -44,6 +44,11 @@ type Options struct {
 	DNSServers        []string
 }
 
+type downSeg struct {
+	seq  uint32
+	data []byte
+}
+
 type connection struct {
 	key          string
 	clientIP     net.IP
@@ -52,6 +57,8 @@ type connection struct {
 	dstPort      uint16
 	seq          uint32
 	ack          uint32
+	downSegs     []downSeg // 未确认的下行段（服务器→手机），供重传
+	downSent     time.Time // 最后下行发送时间，重传判断
 	stateMu      sync.Mutex
 	connMu       sync.Mutex // 串行化同一连接下游→上游包处理
 	upstream     net.Conn
@@ -98,6 +105,7 @@ func New(tunName string, tunIP string, logger *log.Logger) (*Device, error) {
 		tunIP:  ip.To4(),
 		logger: logger,
 		ttl:    64,
+		mss:    1460,
 		quit:   make(chan struct{}),
 	}, nil
 }
@@ -364,6 +372,17 @@ func (d *Device) handlePacket(pkt []byte) {
 	c.connMu.Lock()
 	defer c.connMu.Unlock()
 
+	// 处理手机 ACK：确认已收到的下行段；若手机在等更早段（快重传）或发送超时，补发。
+	if flags&ackFlag != 0 {
+		ackNum := binary.BigEndian.Uint32(t[8:12])
+		c.stateMu.Lock()
+		pending := c.ackDown(ackNum)
+		if pending && (ackNum < c.downSegs[0].seq || time.Since(c.downSent) > 300*time.Millisecond) {
+			c.retransmitDown(d)
+		}
+		c.stateMu.Unlock()
+	}
+
 	if dstPort == 443 && !c.tlsInspected && d.monitor != nil {
 		d.inspectTLS(c, payload, dstIP, dstPort)
 	}
@@ -375,6 +394,19 @@ func (d *Device) handlePacket(pkt []byte) {
 
 	if len(payload) > 0 {
 		if c.upstream == nil {
+			return
+		}
+		// 上行去重：只接受期望序列号（seq == c.ack）。手机因下行丢包重传或乱序时
+		// seq != c.ack，直接丢弃只回 ACK，避免重复/乱序数据写坏上游协议流。
+		c.stateMu.Lock()
+		expSeq := c.ack
+		c.stateMu.Unlock()
+		if seq != expSeq {
+			c.stateMu.Lock()
+			ack := c.ack
+			nextSeq := c.seq
+			c.stateMu.Unlock()
+			d.sendPacket(srcIP, srcPort, dstIP, dstPort, nextSeq, ack, ackFlag, nil)
 			return
 		}
 		data := payload
@@ -462,19 +494,67 @@ func (d *Device) pumpUpstream(c *connection) {
 	for {
 		n, err := c.upstream.Read(buf)
 		if n > 0 {
-			payload := append([]byte(nil), buf[:n]...)
-			c.stateMu.Lock()
-			seq, ack := c.seq, c.ack
-			c.seq += uint32(n)
-			c.stateMu.Unlock()
-			d.sendPacket(c.dstIP, c.dstPort, c.clientIP, c.clientPort,
-				seq, ack, pshFlag|ackFlag, payload)
+			c.sendDown(d, buf[:n])
 		}
 		if err != nil {
 			break
 		}
 	}
 	d.closeConnection(c, c.key)
+}
+
+// sendDown 把服务器下行的数据按 MSS 分片发送给手机，并记录未确认段供重传。
+// TUN 用户态 TCP 栈自身不依赖内核重传，必须自己实现：无线（Wi-Fi Direct）丢包时，
+// 若只发一次，手机永远等不到丢失的段 → 长连接（微信）挂死、大流量（抖音）卡。
+func (c *connection) sendDown(d *Device, payload []byte) {
+	mss := d.mss
+	if mss < 536 {
+		mss = 1460
+	}
+	for off := 0; off < len(payload); {
+		end := off + mss
+		if end > len(payload) {
+			end = len(payload)
+		}
+		chunk := payload[off:end]
+		c.stateMu.Lock()
+		seq := c.seq
+		c.seq += uint32(len(chunk))
+		ack := c.ack
+		c.downSegs = append(c.downSegs, downSeg{seq: seq, data: append([]byte(nil), chunk...)})
+		c.downSent = time.Now()
+		c.stateMu.Unlock()
+		if err := d.sendPacket(c.dstIP, c.dstPort, c.clientIP, c.clientPort, seq, ack, pshFlag|ackFlag, chunk); err != nil {
+			d.logger.Printf("[tun] down send: %v", err)
+		}
+		off = end
+	}
+}
+
+// ackDown 根据手机 ACK 号移除已确认的下行段，返回是否有未确认数据。
+func (c *connection) ackDown(ackNum uint32) bool {
+	for len(c.downSegs) > 0 {
+		seg := c.downSegs[0]
+		if seg.seq+uint32(len(seg.data)) <= ackNum {
+			c.downSegs = c.downSegs[1:]
+			continue
+		}
+		break
+	}
+	return len(c.downSegs) > 0
+}
+
+// retransmitDown 重传所有未确认下行段（快重传或超时重传）。
+func (c *connection) retransmitDown(d *Device) {
+	if len(c.downSegs) == 0 {
+		return
+	}
+	for _, seg := range c.downSegs {
+		if err := d.sendPacket(c.dstIP, c.dstPort, c.clientIP, c.clientPort, seg.seq, c.ack, pshFlag|ackFlag, seg.data); err != nil {
+			d.logger.Printf("[tun] down retransmit: %v", err)
+		}
+	}
+	c.downSent = time.Now()
 }
 
 func (d *Device) closeConnection(c *connection, key string) {
@@ -485,6 +565,7 @@ func (d *Device) closeConnection(c *connection, key string) {
 	}
 	c.closed = true
 	seq, ack := c.seq, c.ack
+	c.downSegs = nil
 	c.stateMu.Unlock()
 	if d.monitor != nil {
 		d.monitor.RecordClose(c.clientIP.String())
@@ -499,13 +580,28 @@ func (d *Device) closeConnection(c *connection, key string) {
 
 func (d *Device) StartCleanup() {
 	go func() {
-		ticker := time.NewTicker(30 * time.Second)
-		defer ticker.Stop()
+		// 快速重传：TUN 用户态 TCP 无内核重传，须定时补发未确认下行段。
+		// 手机若一段时间不发包（纯下载、长连接心跳），ACK 不会进来，
+		// 仅靠 handlePacket 触发重传会漏；这里兜底。
+		rt := time.NewTicker(250 * time.Millisecond)
+		defer rt.Stop()
+		cleanup := time.NewTicker(30 * time.Second)
+		defer cleanup.Stop()
 		for {
 			select {
 			case <-d.quit:
 				return
-			case <-ticker.C:
+			case <-rt.C:
+				d.conns.Range(func(k, v interface{}) bool {
+					c := v.(*connection)
+					c.stateMu.Lock()
+					if len(c.downSegs) > 0 && time.Since(c.downSent) > 500*time.Millisecond {
+						c.retransmitDown(d)
+					}
+					c.stateMu.Unlock()
+					return true
+				})
+			case <-cleanup.C:
 				now := time.Now()
 				d.conns.Range(func(k, v interface{}) bool {
 					c := v.(*connection)
