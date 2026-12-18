@@ -104,6 +104,35 @@ flowchart TD
 - **自动诊断**：热点失败原因、代理启动失败、环境检测
 - 完整特性 / 配置 / 构建细节见 [docs/HANDOVER.md](docs/HANDOVER.md) 与 [proxy/README.md](proxy/README.md)
 
+## 功能开关一览
+
+> **代理服务必开**：手机上网靠它——Windows 移动热点 Wi-Fi Direct 做不了 NAT（见 FAQ），唯一能出网的路径是手机走 `192.168.137.1:18080` 正向代理。若只想热点用于局域网（手机不上公网），才可关。
+
+### 仪表盘「功能开关」页
+
+| 开关 | 作用 | 依赖 / 默认 |
+|---|---|---|
+| 代理服务 | 启动/停止 hotspot-proxy 正向代理；手机所有流量经它出网 | 核心，默认开 |
+| 请求头注入 | HTTP Header 指纹统一（UA/Client Hints 改到预设画像，如 Chrome Win11） | 需代理开 |
+| 设备伪造 | 设备伪装总开关（UDP/DNS/NTP/mDNS/DHCP 会话重建 + Captive 代答） | 需代理 + Wintun 全生效 |
+| 网络层归一化 | WinDivert 转发层改 TTL/IPID/TCP 选项/timestamp | 与 TUN 互斥，开 TUN 自动关 |
+| 全局 TUN 模式 | Wintun 虚拟网卡接管默认路由/DNS，用户态重建会话，统一出口指纹 | 需 wintun.dll + 管理员 |
+| IPv6 封禁 | 丢弃转发 IPv6，防手机绕过 IPv4 代理裸奔 | 仅检测到公网 IPv6 才启 |
+| Portal 封堵 | 丢包到认证门户主/备 IP（防手机后台弹认证窗） | 需填主/备 IP，否则「未配置」 |
+| 出站封堵 | 丢 QUIC/DoT/LLMNR/WS-D/组播 | TUN 模式由代理层执行 |
+| TTL 监控 | 只读监控手机→电脑 TTL 跳数（旁路，不改包） | 默认开 |
+| DNS 监控 | 只读监控 UDP:53 到达/转发（验证手机发没发、电脑转没转） | 默认开 |
+
+默认（验证模式）：**代理服务 + TTL/DNS 监控开**；其余（请求头注入、设备伪造、网络层、TUN、IPv6、Portal、出站）关。先跑通再逐项开。
+
+### 代理设置窗口细分
+
+- **代理**：运行模式（Windows 固定 `forward`）、设备指纹 / UA 预设、HTTP 代理总开关、设备伪装总开关、Header 指纹统一、Captive 门户检测处理、随热点自动启停代理
+- **网络层**：UDP / DNS / NTP / mDNS / DHCP 规范化（需 Wintun）、网络层归一化（TTL / IPID / TCP 选项 / 接管转发）、MTU/MSS 钳制、全局 TUN 接管（虚拟网卡 / 出口网卡 / 默认路由 / DNS）
+- **安全**：IPv6 转发封禁、封堵门户主/备 IP、内嵌 DNS 服务 + 缓存（手机 DNS `192.168.137.1` 来源）、出站封堵（端口可配）
+- **监控**：核心监控总开关 + TTL 跳数变化 / HTTP UA / TLS SNI-JA3 / UDP:53（全部只读不改包）
+- **认证**：校园网自动认证（esurfing 插件，广东天翼 CCTP）、绑定网卡、探测 URL、User-Agent
+
 ## 常见问题
 
 **Q: 为什么手机要配代理（192.168.137.1:18080），不能直接通过热点上网？**
