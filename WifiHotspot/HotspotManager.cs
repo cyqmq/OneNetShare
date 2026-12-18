@@ -1564,7 +1564,7 @@ namespace WifiHotspot
                             lastMsg = msg;
                             _icsRefreshMessage = msg;
                         }
-                        Thread.Sleep(30000);
+                        Thread.Sleep(10000);
                     }
                 }
                 catch { }
@@ -1635,7 +1635,7 @@ namespace WifiHotspot
         }
 
         // 向指定 DNS 发标准 A 查询，超时内收到响应则视为可达。
-        private static bool TestDnsReachable(string dnsIp, int timeoutMs = 800)
+        private static bool TestDnsReachable(string dnsIp, int timeoutMs = 600)
         {
             try
             {
