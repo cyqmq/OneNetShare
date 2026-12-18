@@ -115,15 +115,18 @@ namespace WifiHotspot
         }
         private void UpdateMaxIcon()
         {
-            if (MaxIcon == null) return;
-            MaxIcon.Kind = WindowState == WindowState.Maximized
-                ? MaterialDesignThemes.Wpf.PackIconKind.WindowRestore
-                : MaterialDesignThemes.Wpf.PackIconKind.WindowMaximize;
+            if (MaxGlyph == null) return;
+            MaxGlyph.Text = WindowState == WindowState.Maximized ? "\uE923" : "\uE922";
         }
 
         // ---- 仪表盘 ----
         private void Start_Click(object sender, RoutedEventArgs e) { Dash.StartHotspot(); }
-        private void Stop_Click(object sender, RoutedEventArgs e) { Dash.StopHotspot(); }
+        private void Stop_Click(object sender, RoutedEventArgs e)
+        {
+            MessageBoxResult r = MessageBox.Show(this, "确定停止热点吗？\n将停止热点、代理与所有防护模块，并恢复网络设置。", "停止热点", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (r != MessageBoxResult.Yes) return;
+            Dash.StopHotspot();
+        }
         private void Refresh_Click(object sender, RoutedEventArgs e) { Dash.Refresh(); }
         private void CopyError_Click(object sender, RoutedEventArgs e)
         {

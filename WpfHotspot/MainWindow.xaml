@@ -74,6 +74,35 @@
                 </ControlTemplate.Triggers>
             </ControlTemplate></Setter.Value></Setter>
         </Style>
+        <!-- 窗口控制按钮（标准 Segoe MDL2 图标：— □ ×，统一 hover，关闭柔红） -->
+        <Style x:Key="CaptionButton" TargetType="Button">
+            <Setter Property="Width" Value="46"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="Foreground" Value="#D7E6EA"/>
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+                <Border x:Name="bd" Background="Transparent" CornerRadius="6">
+                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="#2A4048"/></Trigger>
+                    <Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Background" Value="#1E3038"/></Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate></Setter.Value></Setter>
+        </Style>
+        <Style x:Key="CaptionCloseButton" TargetType="Button" BasedOn="{StaticResource CaptionButton}">
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+                <Border x:Name="bd" Background="Transparent" CornerRadius="6">
+                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="#C0503A"/></Trigger>
+                    <Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Background" Value="#A8442F"/></Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate></Setter.Value></Setter>
+        </Style>
         <!-- 顶栏/状态小胶囊 -->
         <Style x:Key="TopChip" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource MaterialDesignCardBackground}"/>
@@ -258,20 +287,15 @@
                         <TextBlock Text="校园网 WiFi 共享" FontSize="10.5" Foreground="#8FA3A8"/>
                     </Border>
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,12,0" VerticalAlignment="Center">
-                    <Button Width="38" Height="30" FontSize="14" Cursor="Hand" Margin="0,0,4,0"
-                            Click="MinButton_Click" Style="{StaticResource MaterialDesignFlatButton}" Foreground="{DynamicResource MaterialDesignBody}">
-                        <Button.Content>&#x2013;</Button.Content>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,10,0" VerticalAlignment="Center">
+                    <Button Margin="0,0,2,0" Click="MinButton_Click" Style="{StaticResource CaptionButton}">
+                        <TextBlock Text="&#xE921;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
                     </Button>
-                    <Button Width="38" Height="30" Cursor="Hand" Margin="0,0,4,0"
-                            Click="MaxButton_Click" Style="{StaticResource MaterialDesignFlatButton}" Foreground="{DynamicResource MaterialDesignBody}">
-                        <Button.Content>
-                            <materialDesign:PackIcon x:Name="MaxIcon" Kind="WindowMaximize" Width="14" Height="14"/>
-                        </Button.Content>
+                    <Button Margin="0,0,2,0" Click="MaxButton_Click" Style="{StaticResource CaptionButton}">
+                        <TextBlock x:Name="MaxGlyph" Text="&#xE922;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
                     </Button>
-                    <Button Width="38" Height="30" FontSize="14" Cursor="Hand"
-                            Click="CloseButton_Click" Style="{StaticResource MaterialDesignFlatButton}" Foreground="{DynamicResource MaterialDesignBody}">
-                        <Button.Content>&#x2715;</Button.Content>
+                    <Button Margin="0,0,0,0" Click="CloseButton_Click" Style="{StaticResource CaptionCloseButton}">
+                        <TextBlock Text="&#xE8BB;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center"/>
                     </Button>
                 </StackPanel>
             </Grid>
@@ -301,7 +325,7 @@
                     <Border Grid.Row="1" Margin="14,8,14,16" CornerRadius="12" Background="#142226" Padding="14,11">
                         <StackPanel>
                             <TextBlock Text="系统就绪" FontSize="11" FontWeight="SemiBold" Foreground="#7FD8C0"/>
-                            <TextBlock Text="WPF 预览 · dev 构建" FontSize="10" Margin="0,4,0,0" Foreground="#758A90"/>
+                            <TextBlock Text="dev 构建" FontSize="10" Margin="0,4,0,0" Foreground="#758A90"/>
                         </StackPanel>
                     </Border>
                 </Grid>
@@ -319,7 +343,7 @@
                                         <Border Style="{StaticResource TopChip}"><TextBlock Text="{Binding Dash.AdminChip}" FontSize="12" Foreground="{DynamicResource MaterialDesignBodyLight}"/></Border>
                                         <Border Style="{StaticResource TopChip}"><TextBlock Text="{Binding Dash.ProxyChip}" FontSize="12" Foreground="{DynamicResource MaterialDesignBodyLight}"/></Border>
                                         <Border Style="{StaticResource TopChip}"><TextBlock Text="{Binding Dash.MonitorChip}" FontSize="12" Foreground="{DynamicResource MaterialDesignBodyLight}"/></Border>
-                                        <TextBlock Text="{Binding Dash.LastRefresh}" FontSize="12" VerticalAlignment="Center" Margin="6,0,12,0" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+                                        <Border Style="{StaticResource TopChip}"><TextBlock Text="{Binding Dash.LastRefresh}" FontSize="12" Foreground="{DynamicResource MaterialDesignBodyLight}"/></Border>
                                         <Button Width="36" Height="36" Cursor="Hand" Click="Refresh_Click" Style="{StaticResource HeroSecondaryButton}" Padding="0">
                                             <materialDesign:PackIcon Kind="Refresh" Width="18" Height="18" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
                                         </Button>
@@ -367,7 +391,7 @@
                                             </StackPanel>
                                         </StackPanel>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
-                                            <Border CornerRadius="60" Background="#A2BEEB" Width="104" Height="104" HorizontalAlignment="Right" Margin="0,0,4,18">
+                                            <Border CornerRadius="48" Background="#A2BEEB" Width="96" Height="96" BorderBrush="#8FB4D9" BorderThickness="1.5" HorizontalAlignment="Right" Margin="0,0,4,18">
                                                 <materialDesign:PackIcon Width="52" Height="52" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#142D4C">
                                                     <materialDesign:PackIcon.Style>
                                                         <Style TargetType="materialDesign:PackIcon">
@@ -413,14 +437,17 @@
                                         <StackPanel VerticalAlignment="Center" Margin="0,0,24,0">
                                             <TextBlock Text="实时设备" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource MaterialDesignBody}"/>
                                             <TextBlock Text="{Binding Dash.HeroClients}" FontSize="13" FontWeight="SemiBold" Margin="0,5,0,0" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
-                                            <TextBlock Text="启动热点后自动发现客户端" FontSize="11" Margin="0,4,0,0" Foreground="#758A90"/>
+                                            <TextBlock Text="{Binding Dash.DeviceSubtitle}" FontSize="11" Margin="0,4,0,0" Foreground="#758A90"/>
                                         </StackPanel>
                                         <ItemsControl Grid.Column="1" ItemsSource="{Binding Dash.Devices}">
                                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
-                                                    <Border CornerRadius="10" Background="{DynamicResource MaterialDesignTextFieldBoxBackground}" Padding="10,5" Margin="0,0,8,6">
-                                                        <TextBlock Text="{Binding}" FontSize="12" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
+                                                    <Border CornerRadius="10" Background="{DynamicResource MaterialDesignTextFieldBoxBackground}" Padding="12,6" Margin="0,0,8,6" ToolTip="{Binding Tooltip}">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{Binding IP}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource MaterialDesignBody}"/>
+                                                            <TextBlock Text="{Binding Mac}" FontSize="11" Margin="8,0,0,0" Foreground="#758A90" TextTrimming="CharacterEllipsis" MaxWidth="120"/>
+                                                        </StackPanel>
                                                     </Border>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
@@ -428,18 +455,18 @@
                                     </Grid>
                                 </Border>
                                 <StackPanel Margin="2,14,2,0">
-                                    <TextBlock Text="{Binding Dash.StatusLine}" FontSize="12" Foreground="{DynamicResource MaterialDesignBodyLight}" TextWrapping="Wrap">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="Visibility" Value="Visible"/>
+                                    <Border CornerRadius="14" Background="{DynamicResource MaterialDesignTextFieldBoxBackground}" Padding="16,10">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
                                                 <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Dash.HasError}" Value="True">
-                                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Dash.HasStatus}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                                                    <DataTrigger Binding="{Binding Dash.HasError}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
+                                        </Border.Style>
+                                        <TextBlock Text="{Binding Dash.StatusLine}" FontSize="12" Foreground="{DynamicResource MaterialDesignBodyLight}" TextWrapping="Wrap"/>
+                                    </Border>
                                     <!-- 错误卡：仅失败时显示，替换裸文本日志 -->
                                     <Border CornerRadius="20" Background="#3A2E18" Padding="20,14" Margin="0,0,0,0">
                                         <Border.Style>

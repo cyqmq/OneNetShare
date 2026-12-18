@@ -19,6 +19,14 @@ namespace WifiHotspot
         public Brush Back { get; set; }
     }
 
+    // 设备胶囊（IP 加粗 + MAC 弱化大写 + 完整文本 Tooltip）
+    public class DeviceInfo
+    {
+        public string IP { get; set; }
+        public string Mac { get; set; }
+        public string Tooltip { get; set; }
+    }
+
     // 仪表盘 ViewModel：复刻 WinForms MainForm 状态收集 / 启动 / 停止核心逻辑。
     // 视觉：Bento 极简 Hero（左上小胶囊 + 超大主状态 + 右侧图标）+ 顶栏胶囊 + 4 列功能网格 + 设备摘要。
     public class DashboardViewModel : INotifyPropertyChanged
@@ -42,7 +50,7 @@ namespace WifiHotspot
         public ConfigViewModel Config { get; set; }
 
         public ObservableCollection<FeatureBadge> Features { get; } = new ObservableCollection<FeatureBadge>();
-        public ObservableCollection<string> Devices { get; } = new ObservableCollection<string>();
+        public ObservableCollection<DeviceInfo> Devices { get; } = new ObservableCollection<DeviceInfo>();
 
         public DashboardViewModel()
         {
@@ -74,7 +82,9 @@ namespace WifiHotspot
         private string _lastRefresh = "—"; public string LastRefresh { get { return _lastRefresh; } set { _lastRefresh = value; OnPropertyChanged("LastRefresh"); } }
 
         // ---- 状态行 / 按钮 ----
-        private string _statusLine = ""; public string StatusLine { get { return _statusLine; } set { _statusLine = value; OnPropertyChanged("StatusLine"); } }
+        private string _statusLine = ""; public string StatusLine { get { return _statusLine; } set { _statusLine = value; OnPropertyChanged("StatusLine"); OnPropertyChanged("HasStatus"); } }
+        public bool HasStatus { get { return !string.IsNullOrWhiteSpace(_statusLine); } }
+        private string _deviceSubtitle = "自动发现客户端中"; public string DeviceSubtitle { get { return _deviceSubtitle; } set { _deviceSubtitle = value; OnPropertyChanged("DeviceSubtitle"); } }
         private bool _canStart; public bool CanStart { get { return _canStart; } set { _canStart = value; OnPropertyChanged("CanStart"); } }
         private bool _canStop; public bool CanStop { get { return _canStop; } set { _canStop = value; OnPropertyChanged("CanStop"); } }
 
@@ -208,9 +218,11 @@ namespace WifiHotspot
             HeroRunning = running;
             HeroIconColor = running ? OkColor : HasError ? ErrColor : snap.Status == HotspotStatus.Error ? WarnColor : DisColor;
 
-            int clients = snap.Clients != null ? snap.Clients.Count : 0;
+            var clientList = FilterClients(snap.Clients);
+            int clients = clientList.Count;
             HeroClients = clients.ToString() + " 台设备";
             _lastClientCount = clients;
+            DeviceSubtitle = running ? "已连接 " + clients + " 台客户端" : "自动发现客户端中";
 
             AdminChip = snap.Admin ? "管理员已获取" : "需管理员";
             ProxyChip = snap.ProxyRunning ? "代理 运行中" : snap.Settings.Enabled ? "代理 待启动" : "代理 已关闭";
@@ -248,17 +260,18 @@ namespace WifiHotspot
             AddFeature("IPv6 封禁", "IPv6 转发封禁", !snap.Settings.IPv6GuardEnabled ? "已关闭" : snap.IPv6Running ? "运行中" : "待启动",
                 !snap.Settings.IPv6GuardEnabled ? DisColor : snap.IPv6Running ? OkColor : InfoColor,
                 !snap.Settings.IPv6GuardEnabled ? DisBack : snap.IPv6Running ? OkBack : InfoBack);
-            AddFeature("Portal 封堵", "门户 IP 封堵", !snap.Settings.PortalBlockEnabled ? "已关闭" : snap.PortalRunning ? "运行中" : "待启动",
-                !snap.Settings.PortalBlockEnabled ? DisColor : snap.PortalRunning ? OkColor : InfoColor,
-                !snap.Settings.PortalBlockEnabled ? DisBack : snap.PortalRunning ? OkBack : InfoBack);
+            bool portalNoCfg = string.IsNullOrWhiteSpace(snap.Settings.PortalPrimaryIP) && string.IsNullOrWhiteSpace(snap.Settings.PortalSecondaryIP);
+            AddFeature("Portal 封堵", "门户 IP 封堵",
+                !snap.Settings.PortalBlockEnabled ? "已关闭" : portalNoCfg ? "未配置" : snap.PortalRunning ? "运行中" : "待启动",
+                !snap.Settings.PortalBlockEnabled ? DisColor : portalNoCfg ? WarnColor : snap.PortalRunning ? OkColor : InfoColor,
+                !snap.Settings.PortalBlockEnabled ? DisBack : portalNoCfg ? WarnBack : snap.PortalRunning ? OkBack : InfoBack);
             AddFeature("出站封堵", "出站连接封堵", !snap.Settings.OutboundGuardEnabled ? "已关闭" : snap.Settings.TunEnabled ? "由 TUN 执行" : snap.OutboundRunning ? "运行中" : "待启动",
                 !snap.Settings.OutboundGuardEnabled ? DisColor : snap.Settings.TunEnabled ? InfoColor : snap.OutboundRunning ? OkColor : InfoColor,
                 !snap.Settings.OutboundGuardEnabled ? DisBack : snap.Settings.TunEnabled ? InfoBack : snap.OutboundRunning ? OkBack : InfoBack);
 
-            // 设备摘要
+            // 设备摘要（过滤广播/组播地址，IP 加粗 + MAC 弱化大写）
             Devices.Clear();
-            if (snap.Clients != null)
-                foreach (var c in snap.Clients) Devices.Add(c);
+            foreach (var c in clientList) Devices.Add(ToDevice(c));
         }
 
         private void AddFeature(string name, string subtitle, string state, Brush color, Brush back)
@@ -403,6 +416,37 @@ namespace WifiHotspot
                 return IcsManager.GetInterfaceIndex(hotspot.Id, hotspot.Name, hotspot.Description);
             }
             catch { return 0; }
+        }
+
+        // 过滤子网广播/组播（如 192.168.137.255 ff-ff-ff-ff-ff-ff），只保留真实客户端
+        private static List<string> FilterClients(List<string> clients)
+        {
+            var result = new List<string>();
+            if (clients == null) return result;
+            foreach (var c in clients)
+            {
+                var p = (c ?? "").Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                string ip = p.Length > 0 ? p[0] : "";
+                string mac = p.Length > 1 ? p[1] : "";
+                if (IsBroadcastOrMulticast(ip, mac)) continue;
+                result.Add(c);
+            }
+            return result;
+        }
+        private static bool IsBroadcastOrMulticast(string ip, string mac)
+        {
+            if (mac != null && mac.Replace("-", "").Replace(":", "").Equals("ffffffffffff", StringComparison.OrdinalIgnoreCase)) return true;
+            if (string.IsNullOrEmpty(ip)) return false;
+            if (ip.EndsWith(".255")) return true;             // IPv4 子网广播
+            if (ip.StartsWith("224.") || ip.StartsWith("239.")) return true; // IPv4 组播
+            return false;
+        }
+        private static DeviceInfo ToDevice(string raw)
+        {
+            var p = (raw ?? "").Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            string ip = p.Length > 0 ? p[0] : "";
+            string mac = p.Length > 1 ? p[1].ToUpperInvariant() : "";
+            return new DeviceInfo { IP = ip, Mac = mac, Tooltip = (ip + "  " + mac).Trim() };
         }
 
         private class Snapshot
