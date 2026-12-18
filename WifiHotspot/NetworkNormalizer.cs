@@ -136,13 +136,14 @@ namespace WifiHotspot
         private static IntPtr OpenLayer(int layer)
         {
             // 排除 DNS（端口 53，UDP+TCP）：实测开启网络层归一化后 nslookup 超时——
-            // NetworkNormalizer 捕获 DNS 包重注时被丢弃/破坏（用户测得 UDP 53 和 TCP 53
-            // 都被打断；IsDnsPacket 只认 UDP，TCP 53 走 Rewrite 被改写破坏）。
+            // NetworkNormalizer 捕获 DNS 包重注时被丢弃/破坏（UDP 53 和 TCP 53 都受影响）。
             // DNS 无需 TTL/IPID 归一化，直接从过滤器排除，让 DNS 包完全绕过本模块。
-            // 字段用 udp.DstPort/tcp.DstPort 限定（TrafficMonitor 同款，合法）；
-            // not 语法与 IPv6Guard 一致（合法）。
-            string notDns = " and not ((udp.DstPort == 53 or udp.SrcPort == 53)" +
-                            " or (tcp.DstPort == 53 or tcp.SrcPort == 53))";
+            // 注意 WinDivert 的 not 不能跟带括号的表达式（实测 not (udp.DstPort == 53)
+            // 报错误 87，IPv6Guard 的 ula-only 也有此隐患），必须写成
+            // not udp.DstPort == 53（无括号）并链式 and 排除 4 种端口组合。
+            // 语法已用 WinDivert.dll 实测：两层过滤器均编译通过（非错误 87）。
+            string notDns = " and not udp.DstPort == 53 and not udp.SrcPort == 53" +
+                            " and not tcp.DstPort == 53 and not tcp.SrcPort == 53";
             // NETWORK_FORWARD(1) 层无 outbound/inbound 关键字；NETWORK(0) 层用 outbound 限本机出站
             string filter = layer == LayerNetworkForward
                 ? "(ip or ipv6)" + notDns
