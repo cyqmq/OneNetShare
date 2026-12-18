@@ -1,7 +1,7 @@
 # OneNetShare 接手与维护指南
 
 > 本文件是后续维护者的起点。它汇总了项目定位、架构、配置体系、构建方法、验证结果与已知边界。
-> 最后更新：2026-12-16（接手首日）。
+> 最后更新：2026-12-18（移动热点 + 正向代理实证通过）。
 
 ## 1. 项目定位
 
@@ -197,6 +197,7 @@ GOOS=windows GOARCH=amd64 go build -o build/hotspot-proxy-win-x64.exe   ./cmd/ho
 | REDIRECT 不支持全端口 UDP | 设计限制（用 TUN/TPROXY） | 同上 |
 | DHCP 广播改写主要在 TUN 路径生效 | 设计限制 | 同上 |
 | 校园网自动认证强耦合广东电信 ESurfingClient | 外部依赖 | 同上 |
+| Windows 移动热点 NAT 反向翻译 | ❌ Wi-Fi Direct 虚拟网卡与 NetNat 不兼容（手动 NAT 反向静默丢、系统 ICS 不建 NAT）；用 forward 代理，手机显式配代理 | 见 §9 |
 
 ## 8. 后续工作（TODO）
 
@@ -206,6 +207,52 @@ GOOS=windows GOARCH=amd64 go build -o build/hotspot-proxy-win-x64.exe   ./cmd/ho
 - [x] 修复 `IcsManager.RunCommand` 管道死锁风险（异步读）
 - [ ] 评估并修复 `tun.go` 每包独立 goroutine 导致的 TCP 顺序/竞态（见附录 A 项 1）
 - [ ] 在真实 WinDivert/TUN 环境做回归测试后，再合并涉及网络层的改动
+
+## 9. Windows 移动热点部署实证（2026-12-18）
+
+> 结论：这台物理机（校园网 `172.17.78.191/20`，以太网 Motorcomm YT6801）上，**Windows 移动热点的 Wi-Fi Direct 虚拟网卡无法做 NAT 反向翻译**（手动 NetNat 与系统 ICS 均失败）；**可靠且已验证的路径是「移动热点 + app 正向代理」**：手机配 Wi-Fi 代理 `192.168.137.1:18080`，流量经 PC socket 出网。已实测通过。
+
+### 9.1 成功链路（已实测）
+
+```
+手机(Xiaomi, Android 17)
+  → Wi-Fi 热点 11111223 (Microsoft Wi-Fi Direct Virtual Adapter #2, 192.168.137.1/24, BSSID 62-FF-9E-90-37-BE)
+  → 手机 Wi-Fi 代理 = 192.168.137.1:18080   (HTTP/HTTPS 均走 forward 代理)
+  → hotspot-proxy (Mode=forward) 用 PC socket net.Dial 连目标
+  → 以太网 (172.17.78.191/20) → 校园网 172.17.64.1 → 公网
+```
+
+- 手机拿到 IP `192.168.137.169/24`、网关 `.1`、DNS `.1`（app 内嵌 DNS 转发器 `192.168.137.1:53 → 223.5.5.5`，手机 DNS 已通）。
+- 手机浏览器访问 `https://www.baidu.com` **成功**。
+
+### 9.2 为什么不用 NAT（根因）
+
+pktmon 抓包（20:35 / 21:38）证据链：
+
+| 步骤 | 证据 | 状态 |
+|---|---|---|
+| 手机 SYN 到公网 | `192.168.137.169.49104 > 113.105.155.52.443 [S]`（热点网卡） | ✅ |
+| 手动 NAT 转发出去 | `172.17.78.191.59896 > 113.105.155.52.443 [S]` **同一序号**（以太网） | ✅ |
+| 服务器回 SYN-ACK | `113.105.155.52.443 > 172.17.78.191.59896 [S.]`（以太网，校园网没拦） | ✅ |
+| 反向 NAT 回手机 | 热点网卡上**只有 DNS，无 SYN-ACK**、无 RST | ❌ **静默丢** |
+
+- 手动 `New-NetNat -Name OneNetShare`（内部 `192.168.137.0/24`）：**正向 SNAT 正常，反向 DNAT 静默丢弃**（无 RST）。
+- 系统 ICS（设置 → 移动热点 → 「共享我的 Internet 连接从」= 以太网）：`Get-NetNat` **空**，**ICS 根本没建 NAT**。
+- 防火墙关闭（`netsh advfirewall set allprofiles state off`）期间仍不通 → **排除防火墙**。
+- 结论：**Wi-Fi Direct 虚拟网卡与 NetNat 反向翻译在这台机器上不兼容**；校园网不拦 TCP/53、PC 本身可上网（`Test-NetConnection 223.5.5.5:53`/`8.8.8.8:53`/`baidu:80` = True）。
+
+### 9.3 为什么 app 用 forward 代理
+
+- `config.go` 在 `GOOS==windows` 强制 `mode=forward`（`fa6f6cc`）：透明重定向（redirect/tproxy）是 Linux-only，Windows 上每连接「获取原始目标失败」（`redirect/originaldst_other.go` 返回错误）。
+- forward 模式从 HTTP 请求 / CONNECT 取目标，`net.Dial` 从 PC 出网；监听 `0.0.0.0:18080`，手机可达（8ms）。
+- 验证：PC `curl.exe -x http://127.0.0.1:18080 https://www.baidu.com` → 200；手机浏览器经代理 → 打开成功。
+
+### 9.4 操作要点（后续维护者）
+
+1. **热点不依赖 NAT**：保持 `Get-NetNat` 为空（干净），**不要**加手动 NAT（`OneNetShare` 反向坏，反而无用）。
+2. **手机必须显式配代理**：手机 Wi-Fi → 网络详情 → 代理 = 手动 → 主机 `192.168.137.1`、端口 `18080`。
+3. **测手机用浏览器**，不要用裸 TCP 客户端（裸 socket 不走 HTTP 代理，测不出来）。
+4. app 启动热点后会自动跑 `EnsureMobileHotspotSharing` 与 `ScheduleIcsRefresh`（10s DNS 健康检查）；这些在无 NAT 环境下不影响 forward 代理路径。
 
 ## 附录 A：代码审查发现（2026-12-16）
 
