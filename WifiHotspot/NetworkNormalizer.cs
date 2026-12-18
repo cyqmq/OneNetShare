@@ -135,8 +135,18 @@ namespace WifiHotspot
 
         private static IntPtr OpenLayer(int layer)
         {
+            // 排除 DNS（端口 53，UDP+TCP）：实测开启网络层归一化后 nslookup 超时——
+            // NetworkNormalizer 捕获 DNS 包重注时被丢弃/破坏（用户测得 UDP 53 和 TCP 53
+            // 都被打断；IsDnsPacket 只认 UDP，TCP 53 走 Rewrite 被改写破坏）。
+            // DNS 无需 TTL/IPID 归一化，直接从过滤器排除，让 DNS 包完全绕过本模块。
+            // 字段用 udp.DstPort/tcp.DstPort 限定（TrafficMonitor 同款，合法）；
+            // not 语法与 IPv6Guard 一致（合法）。
+            string notDns = " and not ((udp.DstPort == 53 or udp.SrcPort == 53)" +
+                            " or (tcp.DstPort == 53 or tcp.SrcPort == 53))";
             // NETWORK_FORWARD(1) 层无 outbound/inbound 关键字；NETWORK(0) 层用 outbound 限本机出站
-            string filter = layer == LayerNetworkForward ? "(ip or ipv6)" : "outbound and (ip or ipv6)";
+            string filter = layer == LayerNetworkForward
+                ? "(ip or ipv6)" + notDns
+                : "outbound and (ip or ipv6)" + notDns;
             int err; string repair;
             IntPtr handle = WinDivertHelper.Open(filter, layer, 0, 0, out err, out repair);
             if (handle == IntPtr.Zero || handle == new IntPtr(-1))
@@ -200,8 +210,8 @@ namespace WifiHotspot
             return new WinDivertAddress { Reserved3 = new byte[64] };
         }
 
-        // 判断是否为 DNS 包（UDP 且源/目的端口 53）。DNS 不参与 TTL/IPID 归一化，
-        // 避免改写破坏解析（用户实测：开启网络层归一化后 nslookup 超时）。
+        // 判断是否为 DNS 包（UDP 或 TCP 且源/目的端口 53）。DNS 不参与 TTL/IPID 归一化，
+        // 避免改写破坏解析（用户实测：开启网络层归一化后 nslookup 超时，UDP/TCP 53 均受影响）。
         private static bool IsDnsPacket(byte[] packet, int length)
         {
             if (packet == null || length < 20) return false;
@@ -225,7 +235,8 @@ namespace WifiHotspot
             {
                 return false;
             }
-            if (protocol != 17) return false; // UDP
+            // UDP(17) 或 TCP(6)：两者都可能是 DNS（nslookup 默认 UDP，-vc 用 TCP）。
+            if (protocol != 17 && protocol != 6) return false;
             if (length < l4Offset + 8) return false;
             int srcPort = (packet[l4Offset] << 8) | packet[l4Offset + 1];
             int dstPort = (packet[l4Offset + 2] << 8) | packet[l4Offset + 3];
