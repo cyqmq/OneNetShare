@@ -262,6 +262,12 @@ namespace WifiHotspot
             sb.AppendLine();
             try
             {
+                sb.AppendLine("[route print 0.0.0.0]");
+                sb.AppendLine(RunText("route", "print 0.0.0.0"));
+            }
+            catch { }
+            try
+            {
                 sb.AppendLine("[SharedAccess 服务]");
                 sb.AppendLine(RunText("sc", "query sharedaccess"));
             }
