@@ -221,6 +221,18 @@ msbuild WifiHotspot.sln /p:Configuration=Release /p:Platform=x86
 - 项目目标平台为 x86，在 x64 Windows 上以 WOW64 模式运行
 - ICS COM 调用在 Win10 1607 (Anniversary Update) 的 x64 系统上，32 位程序调用会触发访问冲突；如需在 x64 系统使用，建议将 Platform 改为 x64 编译
 
+**Q: 为什么手机要配代理（192.168.137.1:18080），不能直接通过热点上网？**
+- 手机在热点里是**私有 IP**（`192.168.137.x`），要到公网必须由 PC 做 **NAT** 换成 PC 的地址（`172.17.x.x`）再出去，否则公网回包按私有地址发、永远回不到手机，校园网也会直接丢。
+- 但实测（pktmon 抓包）这台机器的**移动热点 Wi-Fi Direct 虚拟网卡做不了 NAT 反向翻译**：手机 SYN 能被 NAT 成 PC 地址发到以太网（正向 OK），服务器回的 SYN-ACK 到了 PC 却被**静默丢弃**、不回手机（反向坏）；手动 `New-NetNat`、系统 ICS（共享=以太网）、防火墙关闭都试过，同样不通。
+- 所以「直接连」这条路被这个硬件封死。**代理是显式转发**：手机把「我要访问 X」发给 `192.168.137.1:18080`，app 用 **PC 自己的网络栈** `net.Dial` 连 X 再回传，完全绕开 NAT；PC 网络栈是好的（PC 能上网），因此通。
+- 这也是 app 的设计：Windows 上 `mode=forward` 是硬编码（Linux 的透明重定向/TPROXY 在 Windows 拿不到原始目标）。代理还承担设备指纹归一化，不只是绕 NAT。
+- 详见 [`docs/HANDOVER.md`](docs/HANDOVER.md) §9。**测手机必须用浏览器**（裸 TCP socket 不走 HTTP 代理，测不出来）。
+
+**Q: 手机连上热点，为什么 DHCP 有时没下发 DNS？手机还需要 DNS 吗？可以不要 DNS 吗？**
+- **为什么没下发**：DHCP 的 DNS 选项（option 6）由 Windows 移动热点/ICS 栈下发，依赖「共享连接」的 DNS 配置；这台机器热点 ICS 不建 NAT（共享没真正生效），DHCP 的 DNS 选项就会缺失或为空（手机 LinkProperties 显示 DNS 空）。app 的 DnsForwarder 在 `192.168.137.1:53` 提供解析（转发到 `223.5.5.5`），但前提是手机知道「去 `.1` 查 DNS」——这靠 DHCP 下发，DHCP 没下发就空。
+- **手机还需要 DNS 吗**：走代理的 HTTP/HTTPS **不需要**手机自己解析域名（代理在 PC 侧解析，`net.Dial` 自动处理）；但**不走代理的流量**（裸 TCP/UDP、部分不走系统代理的 App、系统网络检测/captive、NTP、厂商服务）需要手机解析域名，没有 DNS 会表现为「网页能开但某 App 连不上 / 提示无网络 / 系统检测异常」。
+- **可以直接用 DHCP 不要 DNS 吗**：技术上可以（DHCP 只发 IP/网关，不发 DNS），代理浏览大概率仍能跑；但**不推荐**——很多功能会因域名解析失败而异常。DNS 是免费的（app 的 DnsForwarder 已在跑），应让它工作。正确做法是**让手机拿到 DNS=192.168.137.1**（DHCP 下发，或手机侧把该网络的 DNS 手动固定为 `192.168.137.1`），而不是去掉 DNS。
+
 ## 技术说明
 
 - **热点创建**：`netsh wlan set hostednetwork mode=allow ssid=... key=...` + `netsh wlan start hostednetwork`
