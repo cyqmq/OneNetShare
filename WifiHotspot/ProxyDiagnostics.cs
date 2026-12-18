@@ -30,6 +30,14 @@ namespace WifiHotspot
             return string.Join("\n", lines.ToArray());
         }
 
+        // 单独输出核心监控/DNS 监控分析（供设置导出复用，便于排障手机 DNS 未捕获问题）。
+        public static string AnalyzeMonitorSection(string configPath)
+        {
+            var lines = new List<string>();
+            AnalyzeMonitor(configPath, lines);
+            return string.Join("\n", lines.ToArray());
+        }
+
         private static void AnalyzeConfig(string configPath, List<string> lines)
         {
             string path = string.IsNullOrEmpty(configPath) ? ProxyConfigManager.DefaultConfigPath : configPath;

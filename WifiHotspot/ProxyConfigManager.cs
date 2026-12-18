@@ -280,6 +280,13 @@ namespace WifiHotspot
                 sb.AppendLine("[DNS 健康检查] " + (string.IsNullOrEmpty(dnsStatus) ? "(未运行)" : dnsStatus.Replace("\n", " | ")));
             }
             catch { }
+            try
+            {
+                sb.AppendLine();
+                sb.AppendLine("--- 核心监控 / DNS 监控 ---");
+                sb.AppendLine(ProxyDiagnostics.AnalyzeMonitorSection(null));
+            }
+            catch (Exception ex) { sb.AppendLine("核心监控分析失败: " + ex.Message); }
 
             return sb.ToString();
         }
