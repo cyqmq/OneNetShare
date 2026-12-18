@@ -76,8 +76,10 @@ namespace WifiHotspot
             Status = "正在保存并应用...";
             ProxySettings before = ProxyConfigManager.Load();
             ProxySettings settings = ProxyConfigManager.Load();
-            settings.Enabled = ProxyEnabled;
-            settings.AutoStartProxy = ProxyEnabled;
+            // 代理必开（手机上网依赖它）：强制保持开启，关闭请求被覆盖并提示。
+            bool proxyOff = !ProxyEnabled;
+            settings.Enabled = true;
+            settings.AutoStartProxy = true;
             settings.Headers = Headers;
             settings.DeviceForgeEnabled = DeviceForge;
             settings.NetworkEnabled = NetworkNormalizer;
@@ -98,6 +100,7 @@ namespace WifiHotspot
                 {
                     ProxyConfigManager.Save(settings);
                     msgs.Add(ApplyFeatureRuntime(settings, before, wired));
+                    if (proxyOff) msgs.Add("代理必开（手机上网依赖它，见 README FAQ），已强制保持开启。");
                 }
                 catch (Exception ex) { msgs.Add("保存功能开关失败: " + ex.Message); }
                 Application.Current.Dispatcher.BeginInvoke(new Action(delegate
