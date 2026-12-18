@@ -89,6 +89,12 @@ type Device struct {
 	closeOnce      sync.Once
 	wg             sync.WaitGroup
 	quit           chan struct{}
+	connsOpened    atomic.Int64
+	connsClosed    atomic.Int64
+	dialOK         atomic.Int64
+	dialErr        atomic.Int64
+	retx           atomic.Int64
+	downBytes      atomic.Int64
 }
 
 func New(tunName string, tunIP string, logger *log.Logger) (*Device, error) {
@@ -477,10 +483,16 @@ func (d *Device) handleSYN(key string, srcIP net.IP, srcPort uint16, dstIP net.I
 	dst := net.JoinHostPort(dstIP.String(), fmt.Sprintf("%d", dstPort))
 	upstream, err := netutil.DialTimeout("tcp", dst, 10*time.Second)
 	if err != nil {
+		d.dialErr.Add(1)
 		d.logger.Printf("[tun] dial %s: %v", dst, err)
 		d.conns.Delete(key)
+		d.connsClosed.Add(1)
+		d.sendPacket(srcIP, srcPort, dstIP, dstPort, c.seq, c.ack, rstFlag|ackFlag, nil)
 		return
 	}
+	d.dialOK.Add(1)
+	d.connsOpened.Add(1)
+	d.logger.Printf("[tun] dial ok %s (client=%s:%d)", dst, srcIP, srcPort)
 	c.upstream = upstream
 	d.wg.Add(1)
 	go d.pumpUpstream(c)
@@ -524,6 +536,7 @@ func (c *connection) sendDown(d *Device, payload []byte) {
 		c.downSegs = append(c.downSegs, downSeg{seq: seq, data: append([]byte(nil), chunk...)})
 		c.downSent = time.Now()
 		c.stateMu.Unlock()
+		d.downBytes.Add(int64(len(chunk)))
 		if err := d.sendPacket(c.dstIP, c.dstPort, c.clientIP, c.clientPort, seq, ack, pshFlag|ackFlag, chunk); err != nil {
 			d.logger.Printf("[tun] down send: %v", err)
 		}
@@ -549,6 +562,7 @@ func (c *connection) retransmitDown(d *Device) {
 	if len(c.downSegs) == 0 {
 		return
 	}
+	d.retx.Add(int64(len(c.downSegs)))
 	for _, seg := range c.downSegs {
 		if err := d.sendPacket(c.dstIP, c.dstPort, c.clientIP, c.clientPort, seg.seq, c.ack, pshFlag|ackFlag, seg.data); err != nil {
 			d.logger.Printf("[tun] down retransmit: %v", err)
@@ -567,6 +581,7 @@ func (d *Device) closeConnection(c *connection, key string) {
 	seq, ack := c.seq, c.ack
 	c.downSegs = nil
 	c.stateMu.Unlock()
+	d.connsClosed.Add(1)
 	if d.monitor != nil {
 		d.monitor.RecordClose(c.clientIP.String())
 	}
@@ -587,10 +602,15 @@ func (d *Device) StartCleanup() {
 		defer rt.Stop()
 		cleanup := time.NewTicker(30 * time.Second)
 		defer cleanup.Stop()
+		stats := time.NewTicker(5 * time.Second)
+		defer stats.Stop()
 		for {
 			select {
 			case <-d.quit:
 				return
+			case <-stats.C:
+				d.logger.Printf("[tun][stats] conns=%d dial_ok=%d dial_err=%d retx=%d down_bytes=%d closed=%d",
+					d.connsOpened.Load(), d.dialOK.Load(), d.dialErr.Load(), d.retx.Load(), d.downBytes.Load(), d.connsClosed.Load())
 			case <-rt.C:
 				d.conns.Range(func(k, v interface{}) bool {
 					c := v.(*connection)
