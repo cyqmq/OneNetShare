@@ -1538,8 +1538,17 @@ namespace WifiHotspot
                         }
 
                         // 2) 确保 DNS 转发器运行（监听热点网卡 IP:53 → 可达 DNS），纯旁路。
+                        // TUN 模式例外：手机 DNS 查询应发往公网地址（如 1.1.1.1），由代理 TUN
+                        // 内嵌 DNS 透明代答；192.168.137.1:53 会被 Windows ICS/SharedAccess 占用，
+                        // 且 ICS 未真正共享（不转发），C# DnsForwarder 绑不上反而产生误报。
                         string fwdMsg = string.Empty;
-                        if (!string.IsNullOrEmpty(hotspotIp) && _forwardUpstreamDns != null && _forwardUpstreamDns.Length > 0)
+                        bool tunActive = false;
+                        try { tunActive = ProxyConfigManager.Load().TunEnabled; } catch { }
+                        if (tunActive)
+                        {
+                            fwdMsg = "TUN 模式：手机 DNS 请手动设为公网地址（如 1.1.1.1），由代理内嵌 DNS 代答";
+                        }
+                        else if (!string.IsNullOrEmpty(hotspotIp) && _forwardUpstreamDns != null && _forwardUpstreamDns.Length > 0)
                         {
                             if (!_dnsForwarder.Matches(hotspotIp, _forwardUpstreamDns))
                             {
