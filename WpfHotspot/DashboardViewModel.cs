@@ -301,8 +301,17 @@ namespace WifiHotspot
             {
                 var msgs = new List<string>();
                 bool ok = false;
+                bool proxyStarted = false;
                 try
                 {
+                    var s = ProxyConfigManager.Load();
+                    // ① 先起代理（手机连上热点即可用，避免连接后等待/无网空窗）
+                    if (s.AutoStartProxy && !ProxyProcessManager.IsRunning())
+                    {
+                        msgs.Add("代理: " + ProxyProcessManager.Start(ProxyConfigManager.DefaultConfigPath));
+                        proxyStarted = ProxyProcessManager.IsRunning();
+                    }
+                    // ② 再起热点
                     var result = wired ? _manager.StartWiredWifi(upstream, wireless, ssid, pw)
                                        : _manager.Start(upstream, ssid, pw);
                     ok = result.Success;
@@ -311,9 +320,7 @@ namespace WifiHotspot
                         msgs.Add(Summarize(result.Message));
                         try
                         {
-                            var s = ProxyConfigManager.Load();
-                            if (s.AutoStartProxy) msgs.Add(ProxyProcessManager.Start(ProxyConfigManager.DefaultConfigPath));
-                            // 网络层归一化（WinForms ApplyFeatureRuntime 有，WPF 启动路径曾漏）
+                            // ③ 配套模块（网络层归一化 / IPv6 / Portal / 出站 / 监控）
                             if (s.NetworkEnabled && !s.TunEnabled && !wired)
                             { var r = WifiHotspot.NetworkNormalizer.Shared.Start(s); msgs.Add(r.Message); }
                             if (s.IPv6GuardEnabled) { var r = IPv6Guard.Start("block", 0); msgs.Add(r.Message); }
@@ -325,6 +332,8 @@ namespace WifiHotspot
                     }
                     else
                     {
+                        // 热点启动失败：回滚刚起的代理，避免遗留孤立进程
+                        if (proxyStarted) { try { ProxyProcessManager.Stop(); } catch { } }
                         SetError("热点启动失败", result.Message);
                     }
                 }
