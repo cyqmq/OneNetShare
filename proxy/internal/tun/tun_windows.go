@@ -325,6 +325,41 @@ func tryNetsh(logger *log.Logger, format string, args ...string) {
 	}
 }
 
+// addDefaultRoute 给 Wintun 接口添加默认路由 0.0.0.0/0，并在 route print 中验证真正生效。
+//
+// 关键坑（实测确认）：netsh add route 的 interface 参数只接受接口名/索引，不接受 "name=" 前缀；
+// 且 netsh 语法错误时可能返回退出码 0（runNetsh 只信退出码会误判成功）。
+// 因此这里用 interface=<索引> nexthop=<网关>，并必须用 route print 验证，不能只信退出码。
+func addDefaultRoute(opts Options, logger *log.Logger) error {
+	iface, err := net.InterfaceByName(opts.Name)
+	if err != nil {
+		return fmt.Errorf("未找到 TUN 接口 %s: %w", opts.Name, err)
+	}
+	idx := strconv.Itoa(iface.Index)
+	tryNetsh(logger, "清理旧默认路由失败: %v", "interface", "ipv4", "delete", "route", "0.0.0.0/0", "interface="+idx)
+
+	args := []string{"interface", "ipv4", "add", "route", "0.0.0.0/0", "interface=" + idx, "nexthop=" + opts.GatewayIP, "metric=1"}
+	verify := regexp.MustCompile(`(?m)^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+` + regexp.QuoteMeta(opts.GatewayIP) + `\s+` + regexp.QuoteMeta(opts.IP) + `\s`)
+	var lastErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		if err := runNetsh(args...); err != nil {
+			lastErr = err
+			logger.Printf("add route 第 %d 次失败: %v", attempt+1, err)
+			time.Sleep(300 * time.Millisecond)
+			continue
+		}
+		out, err := exec.Command("route", "print", "0.0.0.0").CombinedOutput()
+		if err == nil && verify.Match(out) {
+			logger.Printf("TUN 默认路由已生效: 0.0.0.0/0 via %s (%s) 接口[%s]", opts.GatewayIP, opts.IP, idx)
+			return nil
+		}
+		lastErr = fmt.Errorf("add route 未生效: route print 未出现 0.0.0.0/0 via %s", opts.GatewayIP)
+		logger.Printf("add route 第 %d 次未生效，重试", attempt+1)
+		time.Sleep(300 * time.Millisecond)
+	}
+	return lastErr
+}
+
 func normalizeDNSServers(servers []string) []string {
 	var result []string
 	seen := make(map[string]bool)
@@ -385,8 +420,7 @@ func SetupTUN(opts Options, logger *log.Logger) (func(), error) {
 	tryNetsh(logger, "设置 Wintun 接口跃点数失败: %v", "interface", "ipv4", "set", "interface", nameArg(opts.Name), "metric=1")
 
 	if opts.Route {
-		tryNetsh(logger, "清理旧默认路由失败: %v", "interface", "ipv4", "delete", "route", "0.0.0.0/0", nameArg(opts.Name))
-		if err := runNetsh("interface", "ipv4", "add", "route", "0.0.0.0/0", nameArg(opts.Name), opts.GatewayIP, "metric=1"); err != nil {
+		if err := addDefaultRoute(opts, logger); err != nil {
 			netutil.Reset()
 			return func() {}, err
 		}
@@ -402,7 +436,9 @@ func SetupTUN(opts Options, logger *log.Logger) (func(), error) {
 
 	cleanup := func() {
 		if opts.Route {
-			tryNetsh(logger, "删除 Wintun 默认路由失败: %v", "interface", "ipv4", "delete", "route", "0.0.0.0/0", nameArg(opts.Name))
+			if iface, err := net.InterfaceByName(opts.Name); err == nil {
+				tryNetsh(logger, "删除 Wintun 默认路由失败: %v", "interface", "ipv4", "delete", "route", "0.0.0.0/0", "interface="+strconv.Itoa(iface.Index))
+			}
 			tryNetsh(logger, "恢复 Wintun DNS 失败: %v", "interface", "ipv4", "set", "dnsservers", nameArg(opts.Name), "dhcp")
 		}
 		netutil.Reset()
