@@ -82,10 +82,6 @@ func main() {
 		routesPath = routes.DefaultPath(path)
 	}
 	routeManager := routes.New(routesPath, logger)
-	reloadManagedRoutes := func() error {
-		_, err := routeManager.ReloadIfChanged()
-		return err
-	}
 
 	var forge *deviceforge.Manager
 	var outbound *outboundguard.Guard
@@ -145,7 +141,9 @@ func main() {
 	if cfg.TUN.Enabled {
 		tunDev, err := tun.New(cfg.TUN.Name, cfg.TUN.IP, logger)
 		if err != nil {
-			logger.Fatalf("TUN 初始化失败: %v", err)
+			logger.Printf("TUN 初始化失败，降级为代理模式（手机需配代理）: %v", err)
+			runForward(cfg, loader, logger, tracker, forge, outbound, headerEngine, routeManager)
+			return
 		}
 		tunDev.SetTTL(cfg.TUN.TTL)
 		tunDev.SetHTTPEngine(headerEngine)
@@ -165,12 +163,16 @@ func main() {
 		}, logger)
 		if err != nil {
 			tunDev.Close()
-			logger.Fatalf("TUN 路由配置失败: %v", err)
+			logger.Printf("TUN 路由配置失败，降级为代理模式（手机需配代理）: %v", err)
+			runForward(cfg, loader, logger, tracker, forge, outbound, headerEngine, routeManager)
+			return
 		}
 		if err := routeManager.Start(); err != nil {
 			cleanup()
 			tunDev.Close()
-			logger.Fatalf("管理路由配置失败: %v", err)
+			logger.Printf("管理路由配置失败，降级为代理模式（手机需配代理）: %v", err)
+			runForward(cfg, loader, logger, tracker, forge, outbound, headerEngine, routeManager)
+			return
 		}
 		tunDev.StartCleanup()
 		if cfg.DeviceForge.Enabled {
@@ -218,7 +220,7 @@ func main() {
 					if err := loader.Reload(); err != nil {
 						logger.Printf("reload 失败: %v", err)
 					}
-					if err := reloadManagedRoutes(); err != nil {
+					if err := reloadManagedRoutes(routeManager); err != nil {
 						logger.Printf("managed routes reload 失败: %v", err)
 					}
 					continue
@@ -229,6 +231,11 @@ func main() {
 		}
 	}
 
+	runForward(cfg, loader, logger, tracker, forge, outbound, headerEngine, routeManager)
+}
+
+// runForward 启动正向 HTTP/HTTPS 代理（非 TUN 模式，或 TUN 初始化失败时降级调用）。
+func runForward(cfg *config.Config, loader *config.Loader, logger *log.Logger, tracker *monitor.Tracker, forge *deviceforge.Manager, outbound *outboundguard.Guard, headerEngine *headers.Engine, routeManager *routes.Manager) {
 	if cfg.DeviceForge.Enabled && cfg.DeviceForge.UDP.Enabled {
 		if err := forge.StartUDP(cfg.Mode); err != nil {
 			logger.Printf("DeviceForge UDP 启动失败: %v", err)
@@ -280,7 +287,7 @@ func main() {
 				if err := loader.Reload(); err != nil {
 					logger.Printf("reload 失败: %v", err)
 				}
-				if err := reloadManagedRoutes(); err != nil {
+				if err := reloadManagedRoutes(routeManager); err != nil {
 					logger.Printf("managed routes reload 失败: %v", err)
 				}
 				continue
@@ -289,6 +296,11 @@ func main() {
 			stop()
 		}
 	}
+}
+
+func reloadManagedRoutes(routeManager *routes.Manager) error {
+	_, err := routeManager.ReloadIfChanged()
+	return err
 }
 
 func startReloadWatcher(loader *config.Loader, logger *log.Logger, routeManager *routes.Manager, stopCh <-chan struct{}) {
