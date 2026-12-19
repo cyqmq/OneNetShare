@@ -260,7 +260,7 @@ pktmon 抓包（20:35 / 21:38）证据链：
 >
 > `IP_UNICAST_IF` 在 Windows 只影响源地址选择、**不强制出接口路由**，绕不开竞争默认路由（此前在无 TUN 路由竞争的 VM 上测的结论不可迁移）。手机流量（经热点 NAT 成 `src=10.66.0.1`）与代理 dial（`src=172.17.76.67`）的**目标都是公网**，Windows 无法按源区分 → 单路由表下 TUN 默认路由 + OS 上游 dial **架构性冲突**。
 
-**修法（`54daae1`）**：
+**修法（`54daae1`，发布 `dev-20261219-161606-856ad79`）**：
 
 1. `addDefaultRoute` **不再添加默认路由**（杜绝自环，PC 立即恢复）。
 2. 新增 `internal/capture`：WinDivert 在**热点接口**捕获手机 TCP/UDP（`src=192.168.137.0/24`，NAT 前），经 `Device.Feed` 喂给用户态 TCP 栈（`handleSYN`/`handlePacket`）。不再依赖 TUN 默认路由回读手机流量。
