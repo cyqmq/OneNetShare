@@ -422,7 +422,7 @@ func normalizeDNSServers(servers []string) []string {
 		}
 	}
 	if len(result) == 0 {
-		result = []string{"1.1.1.1"}
+		result = []string{"223.5.5.5"}
 	}
 	return result
 }
@@ -515,7 +515,7 @@ func DefaultJSON() string {
       "target_ports": [53, 123, 443, 5353],
       "listen_ports": {"53": 18053, "123": 18123, "443": 18443, "5353": 23353}
     },
-    "dns": {"enabled": false, "embedded": true, "cache_size": 4096, "strip_edns": true, "force_tcp": false, "min_ttl": 60, "max_ttl": 86400, "upstream_servers": ["1.1.1.1"]},
+    "dns": {"enabled": false, "embedded": true, "cache_size": 4096, "strip_edns": true, "force_tcp": false, "min_ttl": 60, "max_ttl": 86400, "upstream_servers": ["223.5.5.5", "114.114.114.114"]},
     "ntp": {"enabled": false, "server": "pool.ntp.org", "rewrite_refid": true},
     "mdns": {"enabled": false, "hostname": "gateway", "service": "_workstation._tcp.local"},
     "dhcp": {"enabled": false, "vendor_class": "MSFT 5.0", "client_id": ""},
