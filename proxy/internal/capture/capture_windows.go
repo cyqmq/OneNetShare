@@ -1,0 +1,250 @@
+//go:build windows
+
+// Package capture 在热点接口用 WinDivert 捕获手机的上行数据包，并直接喂给
+// tun.Device 的用户态 TCP 栈，绕开 TUN 默认路由捕获。
+//
+// 背景：Windows 按目标地址做路由选择，TUN 默认路由会同时捕获代理自己的上游
+// dial（源=物理网卡 IP），导致上游 SYN 进 TUN → handleSYN 再拦截 → 无限自环
+// （i/o timeout → WSAENOBUFS → PC 断网）。IP_UNICAST_IF 只影响源地址选择，
+// 不强制出接口路由，无法绕开。因此改为：停用 TUN 默认路由，手机流量在热点口
+// 用 WinDivert 捕获喂进用户态栈；上游 dial 走物理网卡默认路由，不再自环。
+//
+// 响应路径：用户态栈生成的响应包（dst=手机 192.168.137.x）通过 SetEgress 注入
+// 的 WindivertSend(Outbound=1) 发回。Outbound=1 时 WinDivert 把包当作本地发送，
+// OS 按目标地址路由出热点接口（192.168.137.0/24 on-link），直接到手机，不依赖
+// TUN→热点转发（那需要 IP 转发且可能被 ICS NAT 丢弃）。
+package capture
+
+import (
+	"log"
+	"net"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"hotspot-proxy/internal/tun"
+)
+
+var (
+	winDivertDLL = syscall.NewLazyDLL("WinDivert.dll")
+	procOpen     = winDivertDLL.NewProc("WinDivertOpen")
+	procRecv     = winDivertDLL.NewProc("WinDivertRecv")
+	procSend     = winDivertDLL.NewProc("WinDivertSend")
+	procClose    = winDivertDLL.NewProc("WinDivertClose")
+	procShutdown = winDivertDLL.NewProc("WinDivertShutdown")
+)
+
+const (
+	layerNetwork       = 0     // WINDIVERT_LAYER_NETWORK
+	eventNetworkPacket = 0     // WINDIVERT_EVENT_NETWORK_PACKET
+	shutdownRecv       = 0x1   // WINDIVERT_SHUTDOWN_RECV
+	addrFlagOutbound   = 1 << 17 // WINDIVERT_ADDRESS 位域：Outbound 位于 bit 17
+)
+
+// windivertAddress 对应 WINDIVERT_ADDRESS（x64 布局，80 字节）。
+// 位域（Layer:8, Event:8, Sniffed:1, Outbound:1, Loopback:1, Impostor:1,
+// IPv6:1, IPChecksum:1, TCPChecksum:1, UDPChecksum:1, Reserved1:8）整体为一个
+// UINT32（offset 8）。Network 联合体在 offset 16（IfIdx/SubIfIdx）。
+// 注意：WinDivertRecv 会向 pAddr 写入完整 80 字节，结构体过小会缓冲区溢出。
+type windivertAddress struct {
+	Timestamp int64   // offset 0
+	Flags     uint32  // offset 8：Layer:8, Event:8, Sniffed:1, Outbound:1, ...
+	Reserved2 uint32  // offset 12
+	IfIdx     uint32  // offset 16：Network.IfIdx
+	SubIfIdx  uint32  // offset 20：Network.SubIfIdx
+	Reserved  [56]byte // offset 24：联合体余下部分（共 64 字节）
+}
+
+func open(filter string) (syscall.Handle, error) {
+	f := append([]byte(filter), 0) // null-terminated
+	r, _, callErr := procOpen.Call(
+		uintptr(unsafe.Pointer(&f[0])),
+		uintptr(layerNetwork),
+		0, // priority
+		0, // flags：0=捕获+注入（不 reinject 即拦截，阻止 OS 转发/ICS 双处理）
+	)
+	if r == 0 {
+		return 0, callErr
+	}
+	return syscall.Handle(r), nil
+}
+
+func recv(h syscall.Handle, buf []byte) (int, error) {
+	var addr windivertAddress
+	var recvLen uint32
+	r, _, callErr := procRecv.Call(
+		uintptr(h),
+		uintptr(unsafe.Pointer(&buf[0])),
+		uintptr(len(buf)),
+		uintptr(unsafe.Pointer(&recvLen)),
+		uintptr(unsafe.Pointer(&addr)),
+	)
+	if r == 0 {
+		return 0, callErr
+	}
+	return int(recvLen), nil
+}
+
+// send 把响应包作为 outbound 注入热点接口。Outbound=1 时 OS 把它当作本地发送，
+// 按目标地址（手机 192.168.137.x）路由出热点接口，无需 TUN→热点转发。
+func send(h syscall.Handle, pkt []byte, ifIdx uint32) error {
+	var addr windivertAddress
+	addr.Flags = uint32(layerNetwork) | (uint32(eventNetworkPacket) << 8) | addrFlagOutbound
+	addr.IfIdx = ifIdx
+	var sentLen uint32
+	r, _, callErr := procSend.Call(
+		uintptr(h),
+		uintptr(unsafe.Pointer(&pkt[0])),
+		uintptr(len(pkt)),
+		uintptr(unsafe.Pointer(&sentLen)),
+		uintptr(unsafe.Pointer(&addr)),
+	)
+	if r == 0 {
+		return callErr
+	}
+	return nil
+}
+
+func closeHandle(h syscall.Handle) {
+	procClose.Call(uintptr(h))
+}
+
+// phoneFilter 生成捕获手机上行流量的 WinDivert 过滤器。
+// subnet 形如 192.168.137.0/24。捕获 src 在子网、dst 不在子网（去公网）的
+// TCP/UDP；排除 DHCP（67/68）与受限广播 255.255.255.255（热点本地协议）。
+func phoneFilter(subnet string) string {
+	_, ipNet, err := net.ParseCIDR(subnet)
+	if err != nil {
+		return "false"
+	}
+	ip := ipNet.IP.To4()
+	mask := ipNet.Mask
+	if ip == nil || len(mask) != 4 {
+		return "false"
+	}
+	netStr := ip.String()
+	// 广播地址 = 网络地址 | ^掩码
+	bcast := make(net.IP, 4)
+	for i := 0; i < 4; i++ {
+		bcast[i] = ip[i] | ^mask[i]
+	}
+	bcastStr := bcast.String()
+	return "((" +
+		"(ip.SrcAddr >= " + netStr + ") and (ip.SrcAddr <= " + bcastStr + ")" +
+		") and ((" +
+		"(ip.DstAddr < " + netStr + ") or (ip.DstAddr > " + bcastStr + ")" +
+		") and (ip.DstAddr != 255.255.255.255))" +
+		" and (tcp or (udp and (udp.DstPort != 67) and (udp.DstPort != 68))))"
+}
+
+// findHotspotInterface 返回拥有 subnet 内 IP 的接口索引（热点接口）。
+func findHotspotInterface(subnet string) uint32 {
+	_, ipNet, err := net.ParseCIDR(subnet)
+	if err != nil {
+		return 0
+	}
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return 0
+	}
+	for _, iface := range ifaces {
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			ipnet, ok := a.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			if ipnet.IP.To4() != nil && ipNet.Contains(ipnet.IP) {
+				return uint32(iface.Index)
+			}
+		}
+	}
+	return 0
+}
+
+// Start 启动 WinDivert 捕获，把手机数据包喂给 device.Feed，并把设备 egress
+// 设为 WinDivert 注入（响应直接回手机，绕开 TUN）。
+// 返回 stop 函数（先 ShutdownRecv 唤醒阻塞的 Recv，再 Close）。
+func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error) {
+	filter := phoneFilter(subnet)
+	ifIdx := findHotspotInterface(subnet)
+	logger.Printf("capture: WinDivert 过滤=%s 热点接口索引=%d", filter, ifIdx)
+
+	h, err := open(filter)
+	if err != nil {
+		return nil, err
+	}
+	logger.Printf("capture: WinDivert 已打开，捕获手机流量 %s 喂给用户态栈", subnet)
+
+	var captured, injected atomic.Int64
+
+	// 响应注入：WinDivertSend(Outbound=1) 路由出热点口。
+	device.SetEgress(func(pkt []byte) error {
+		err := send(h, pkt, ifIdx)
+		if err == nil {
+			injected.Add(1)
+		}
+		return err
+	})
+
+	stopCh := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		buf := make([]byte, 65535)
+		for {
+			select {
+			case <-stopCh:
+				return
+			default:
+			}
+			n, err := recv(h, buf)
+			if err != nil {
+				// 句柄被 Shutdown/Close 时退出；其它错误记日志后继续。
+				select {
+				case <-stopCh:
+					return
+				default:
+				}
+				logger.Printf("capture: recv: %v", err)
+				continue
+			}
+			if n <= 20 {
+				continue
+			}
+			captured.Add(1)
+			pkt := append([]byte(nil), buf[:n]...)
+			device.Feed(pkt)
+		}
+	}()
+
+	// 统计日志：每 30 秒报告捕获/注入量。
+	statsStop := make(chan struct{})
+	go func() {
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-statsStop:
+				return
+			case <-t.C:
+				logger.Printf("capture: 已捕获 %d 包, 已注入 %d 包", captured.Load(), injected.Load())
+			}
+		}
+	}()
+
+	stop := func() {
+		close(stopCh)
+		close(statsStop)
+		procShutdown.Call(uintptr(h), uintptr(shutdownRecv))
+		closeHandle(h)
+		wg.Wait()
+	}
+	return stop, nil
+}

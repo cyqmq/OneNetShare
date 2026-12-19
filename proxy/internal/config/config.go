@@ -66,6 +66,9 @@ type TUNConfig struct {
 	PrefixLen         int    `json:"prefix_len"`
 	Route             *bool  `json:"route"`
 	TTL               int    `json:"ttl"`
+	// HotspotSubnet 是手机所在热点子网（CIDR）。WinDivert 捕获手机流量用，
+	// 默认 192.168.137.0/24（ICS 热点默认段）。
+	HotspotSubnet string `json:"hotspot_subnet"`
 }
 
 type DeviceForgeConfig struct {
@@ -302,6 +305,9 @@ func (l *Loader) applyDefaults(cfg *Config) {
 	}
 	if cfg.TUN.TTL <= 0 || cfg.TUN.TTL > 255 {
 		cfg.TUN.TTL = RecommendedTTL(cfg.DefaultProfile)
+	}
+	if cfg.TUN.HotspotSubnet == "" {
+		cfg.TUN.HotspotSubnet = "192.168.137.0/24"
 	}
 	if cfg.DeviceForge.TargetOS == "" {
 		cfg.DeviceForge.TargetOS = "windows-11"

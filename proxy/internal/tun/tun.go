@@ -86,6 +86,7 @@ type Device struct {
 	ttl            byte
 	mss            int
 	mu             sync.Mutex
+	egress         atomic.Pointer[egressFunc] // WinDivert 注入；nil 时用 TUN 写
 	closeOnce      sync.Once
 	wg             sync.WaitGroup
 	quit           chan struct{}
@@ -96,6 +97,9 @@ type Device struct {
 	retx           atomic.Int64
 	downBytes      atomic.Int64
 }
+
+// egressFunc 是自定义包写出函数（WinDivert 捕获注入用），返回错误即写失败。
+type egressFunc func(pkt []byte) error
 
 func New(tunName string, tunIP string, logger *log.Logger) (*Device, error) {
 	ip := net.ParseIP(tunIP)
@@ -178,8 +182,23 @@ func checksum(data []byte) uint16 {
 }
 
 func (d *Device) writePacket(pkt []byte) error {
+	if fn := d.egress.Load(); fn != nil {
+		return (*fn)(pkt)
+	}
 	_, err := d.iface.Write(pkt)
 	return err
+}
+
+// SetEgress 设置自定义包写出函数。WinDivert 捕获时用它把响应包注入热点接口
+// （Outbound=1，按目标地址路由出热点口，直接到手机），替代 TUN 写。
+// 传 nil 恢复默认 TUN 写。
+func (d *Device) SetEgress(fn func(pkt []byte) error) {
+	if fn == nil {
+		d.egress.Store(nil)
+		return
+	}
+	f := egressFunc(fn)
+	d.egress.Store(&f)
 }
 
 func (d *Device) sendPacket(dstIP net.IP, dstPort uint16, srcIP net.IP, srcPort uint16,
@@ -285,6 +304,17 @@ func (d *Device) isRecentOutbound(pkt []byte) bool {
 	}
 	d.recentOutbound.Delete(key)
 	return false
+}
+
+// Feed 把外部捕获的数据包喂给用户态 TCP 栈，绕过 TUN 默认路由捕获。
+//
+// 背景：TUN 默认路由会同时捕获代理自己的上游 dial（Windows 按 dst 路由，
+// 无法区分手机流量与代理 dial），导致上游 SYN 进 TUN → handleSYN 再拦截 →
+// 无限自环（dial 全超时 → WSAENOBUFS → PC 断网）。正确做法是在热点口用
+// WinDivert 直接捕获手机流量喂进这里，并停用 TUN 默认路由，使上游 dial 走物理网卡。
+func (d *Device) Feed(pkt []byte) {
+	// 与 Run() 一致：每包起 goroutine，避免阻塞捕获循环。
+	go d.handlePacket(pkt)
 }
 
 func (d *Device) Run() error {

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"hotspot-proxy/internal/auth"
+	"hotspot-proxy/internal/capture"
 	"hotspot-proxy/internal/config"
 	"hotspot-proxy/internal/deviceforge"
 	// 认证协议插件：blank import 触发其 init() 向 auth 注册表注册 provider。
@@ -180,6 +181,15 @@ func main() {
 				forge.HandleUDP(srcIP, srcPort, dstIP, dstPort, payload, tunDev)
 			})
 			forge.Reload(cfg)
+		}
+
+		// WinDivert 在热点口捕获手机流量，喂给用户态栈（绕开 TUN 默认路由自环）。
+		captureStop, capErr := capture.Start(tunDev, cfg.TUN.HotspotSubnet, logger)
+		if capErr != nil {
+			logger.Printf("capture: WinDivert 捕获启动失败（手机 TUN 捕获不可用，需用纯代理）: %v", capErr)
+		} else {
+			defer captureStop()
+			logger.Printf("capture: 手机流量捕获已启动（热点口 %s，喂给用户态栈）", cfg.TUN.HotspotSubnet)
 		}
 
 		proxyServer := proxy.NewServer(loader, logger, tracker)

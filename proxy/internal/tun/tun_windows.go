@@ -325,36 +325,17 @@ func tryNetsh(logger *log.Logger, format string, args ...string) {
 	}
 }
 
-// addDefaultRoute 给 Wintun 接口添加默认路由 0.0.0.0/0，并在 route print 中验证真正生效。
+// addDefaultRoute 给 Wintun 接口添加默认路由 0.0.0.0/0。
 //
-// 关键坑（实测确认）：netsh add route 的 interface 参数只接受接口名/索引，不接受 "name=" 前缀；
-// 且 netsh 语法错误时可能返回退出码 0（runNetsh 只信退出码会误判成功）。
-// 因此这里用 interface=<索引> nexthop=<网关>，并必须用 route print 验证，不能只信退出码。
+// 重要：自 v1.1.2 起【不再添加默认路由】。实测确认：Windows 按目标地址路由，
+// TUN 默认路由会同时捕获代理自己的上游 dial（源=物理网卡 IP），导致上游 SYN
+// 进 TUN → handleSYN 再拦截 → 无限自环（i/o timeout → WSAENOBUFS → PC 断网）。
+// IP_UNICAST_IF 只影响源地址选择，不强制出接口路由，无法绕开。
+// 手机流量改为在热点口用 WinDivert 捕获喂给用户态栈（见 internal/capture），
+// 上游 dial 走物理网卡默认路由，不再自环。因此这里直接返回，不加默认路由。
 func addDefaultRoute(opts Options, logger *log.Logger) error {
-	iface, err := net.InterfaceByName(opts.Name)
-	if err != nil {
-		return fmt.Errorf("未找到 TUN 接口 %s: %w", opts.Name, err)
-	}
-	idx := strconv.Itoa(iface.Index)
-	tryNetsh(logger, "清理旧默认路由失败: %v", "interface", "ipv4", "delete", "route", "0.0.0.0/0", "interface="+idx)
-
-	// netsh add route 返回 0 即成功；「对象已存在」表示路由已添加（上次已成功）。
-	// 注意：不要用 route print 验证——Wintun 接口刚创建时可能尚未进入 connected，
-	// 路由虽已加入路由表但 route print 活动路由暂不显示，会误判为失败并误触发降级。
-	args := []string{"interface", "ipv4", "add", "route", "0.0.0.0/0", "interface=" + idx, "nexthop=" + opts.GatewayIP, "metric=1"}
-	var lastErr error
-	for attempt := 0; attempt < 3; attempt++ {
-		out, err := exec.Command("netsh", args...).CombinedOutput()
-		text := string(out)
-		if err == nil || strings.Contains(text, "对象已存在") || strings.Contains(strings.ToLower(text), "already exists") {
-			logger.Printf("TUN 默认路由已添加: 0.0.0.0/0 via %s (%s) 接口[%s] (尝试 %d)", opts.GatewayIP, opts.IP, idx, attempt+1)
-			return nil
-		}
-		lastErr = fmt.Errorf("netsh add route 失败: %w: %s", err, strings.TrimSpace(text))
-		logger.Printf("add route 第 %d 次失败: %v", attempt+1, lastErr)
-		time.Sleep(300 * time.Millisecond)
-	}
-	return lastErr
+	logger.Printf("TUN 默认路由已停用（避免 Windows 路由自环）；手机流量由 WinDivert 捕获")
+	return nil
 }
 
 func normalizeDNSServers(servers []string) []string {
