@@ -254,6 +254,26 @@ pktmon 抓包（20:35 / 21:38）证据链：
 3. **测手机用浏览器**，不要用裸 TCP 客户端（裸 socket 不走 HTTP 代理，测不出来）。
 4. app 启动热点后会自动跑 `EnsureMobileHotspotSharing` 与 `ScheduleIcsRefresh`（10s DNS 健康检查）；这些在无 NAT 环境下不影响 forward 代理路径。
 
+### 9.5 TUN 默认路由自环 → WinDivert 热点口捕获（2026-12-19，dev）
+
+> **根因（实锤，probe.log 全量统计）**：Windows 按目标地址做路由选择。TUN 模式把默认路由 `0.0.0.0/0` 指到 Wintun（metric 6）后，**代理自己的上游 dial 也匹配这条默认路由**（源=物理网卡 IP `172.17.76.67`），SYN 进 TUN → `handleSYN` 再拦截 → 再 dial → **无限自环**。全日志：`dial_ok=10`、`dial_err=27339`（27208 个 `i/o timeout` + 245 `WSAENOBUFS`）、`down_bytes` 最高仅 2040 → 缓冲区耗尽（WSAENOBUFS 洪泛）→ **PC 断网**。
+>
+> `IP_UNICAST_IF` 在 Windows 只影响源地址选择、**不强制出接口路由**，绕不开竞争默认路由（此前在无 TUN 路由竞争的 VM 上测的结论不可迁移）。手机流量（经热点 NAT 成 `src=10.66.0.1`）与代理 dial（`src=172.17.76.67`）的**目标都是公网**，Windows 无法按源区分 → 单路由表下 TUN 默认路由 + OS 上游 dial **架构性冲突**。
+
+**修法（`54daae1`）**：
+
+1. `addDefaultRoute` **不再添加默认路由**（杜绝自环，PC 立即恢复）。
+2. 新增 `internal/capture`：WinDivert 在**热点接口**捕获手机 TCP/UDP（`src=192.168.137.0/24`，NAT 前），经 `Device.Feed` 喂给用户态 TCP 栈（`handleSYN`/`handlePacket`）。不再依赖 TUN 默认路由回读手机流量。
+3. `Device.SetEgress`：用户态栈响应包经 `WinDivertSend(Outbound=1)` 注入——WinDivert 把它当**本地发送**，OS 按目标地址路由出热点接口（`192.168.137.0/24` on-link），直接到手机；**不依赖 TUN→热点转发**（那需要 IP 转发且可能被 ICS NAT 丢弃）。
+4. 上游 dial 走物理网卡默认路由（校园网），不再进 TUN，**无环**。
+5. 手机配置不变：全 TUN = 代理「无」+ DNS 公网（如 `223.5.5.5`）。
+
+**WinDivert 要点**（`internal/capture/capture_windows.go`）：
+- 过滤器（已验证 `WinDivertHelperCompileFilter`）：`((ip.SrcAddr >= 192.168.137.0) and (ip.SrcAddr <= 192.168.137.255)) and ((ip.DstAddr < 192.168.137.0) or (ip.DstAddr > 192.168.137.255)) and (ip.DstAddr != 255.255.255.255) and (tcp or (udp and (udp.DstPort != 67) and (udp.DstPort != 68)))`——捕获手机上行 TCP/UDP，排除 DHCP(67/68) 与受限广播。
+- `WINDIVERT_ADDRESS` 在 x64 是 **80 字节**（16 头 + 64 联合体），结构体过小会写越界（此前误用 24 字节）。
+- 注入用 `Outbound=1`（位域 bit 17），`Layer=NETWORK`、`Event=NETWORK_PACKET`；x86 下地址布局相同（80 字节）。
+- **待实机验证**：WinDivert 是否在热点口看到 NAT 前的包（src=192.168.137.x）以及 Outbound 注入能否真正到达手机（若手机无响应，可试 `Outbound=0` 或改用 TUN 写并确保 IP 转发）。
+
 ## 附录 A：代码审查发现（2026-12-16）
 
 ### 已修复
