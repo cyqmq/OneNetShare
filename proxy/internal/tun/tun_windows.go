@@ -338,23 +338,20 @@ func addDefaultRoute(opts Options, logger *log.Logger) error {
 	idx := strconv.Itoa(iface.Index)
 	tryNetsh(logger, "清理旧默认路由失败: %v", "interface", "ipv4", "delete", "route", "0.0.0.0/0", "interface="+idx)
 
+	// netsh add route 返回 0 即成功；「对象已存在」表示路由已添加（上次已成功）。
+	// 注意：不要用 route print 验证——Wintun 接口刚创建时可能尚未进入 connected，
+	// 路由虽已加入路由表但 route print 活动路由暂不显示，会误判为失败并误触发降级。
 	args := []string{"interface", "ipv4", "add", "route", "0.0.0.0/0", "interface=" + idx, "nexthop=" + opts.GatewayIP, "metric=1"}
-	verify := regexp.MustCompile(`(?m)^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+` + regexp.QuoteMeta(opts.GatewayIP) + `\s+` + regexp.QuoteMeta(opts.IP) + `\s`)
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
-		if err := runNetsh(args...); err != nil {
-			lastErr = err
-			logger.Printf("add route 第 %d 次失败: %v", attempt+1, err)
-			time.Sleep(300 * time.Millisecond)
-			continue
-		}
-		out, err := exec.Command("route", "print", "0.0.0.0").CombinedOutput()
-		if err == nil && verify.Match(out) {
-			logger.Printf("TUN 默认路由已生效: 0.0.0.0/0 via %s (%s) 接口[%s]", opts.GatewayIP, opts.IP, idx)
+		out, err := exec.Command("netsh", args...).CombinedOutput()
+		text := string(out)
+		if err == nil || strings.Contains(text, "对象已存在") || strings.Contains(strings.ToLower(text), "already exists") {
+			logger.Printf("TUN 默认路由已添加: 0.0.0.0/0 via %s (%s) 接口[%s] (尝试 %d)", opts.GatewayIP, opts.IP, idx, attempt+1)
 			return nil
 		}
-		lastErr = fmt.Errorf("add route 未生效: route print 未出现 0.0.0.0/0 via %s", opts.GatewayIP)
-		logger.Printf("add route 第 %d 次未生效，重试", attempt+1)
+		lastErr = fmt.Errorf("netsh add route 失败: %w: %s", err, strings.TrimSpace(text))
+		logger.Printf("add route 第 %d 次失败: %v", attempt+1, lastErr)
 		time.Sleep(300 * time.Millisecond)
 	}
 	return lastErr
