@@ -23,6 +23,16 @@ type Manager struct {
 	logger   *log.Logger
 	sessions sync.Map
 	dns      *dnsResolver
+	captiveIP net.IP // captive 域名劫持到的 IP（网关），DNS 回此 IP → 探测走网关:80
+}
+
+// SetCaptiveDNSIP 设置 captive 域名 DNS 劫持目标（热点网关 IP）。
+// 手机解析 connect.rom.miui.com 等 captive 域名时返回该 IP，使连通性探测
+// 打到网关:80（portal 回 204），而非转发上游（校园网可能拦 :80）。
+func (m *Manager) SetCaptiveDNSIP(ip net.IP) {
+	if v4 := ip.To4(); v4 != nil {
+		m.captiveIP = v4
+	}
 }
 
 type udpSession struct {

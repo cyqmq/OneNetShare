@@ -70,7 +70,14 @@ func startCaptivePortal(gatewayIP string, logger *log.Logger) {
 	addr := net.JoinHostPort("0.0.0.0", "80")
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		// Android captive portal 探测要求严格 204 No Content。显式设
+		// Content-Length: 0 + Connection: close，避免 Go 默认响应被手机判无效。
+		w.Header().Set("Content-Length", "0")
+		w.Header().Set("Connection", "close")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Pragma", "no-cache")
 		w.WriteHeader(http.StatusNoContent)
+		logger.Printf("captive portal: %s %s Host=%s 回 204 (client=%s)", r.Method, r.URL.Path, r.Host, r.RemoteAddr)
 	})
 	srv := &http.Server{Addr: addr, Handler: mux}
 	go func() {
