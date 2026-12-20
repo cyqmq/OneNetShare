@@ -297,6 +297,13 @@ namespace WifiHotspot
             string dir = Path.Combine(Path.GetTempPath(), "OneNetShare-update", LatestVersion);
             Directory.CreateDirectory(dir);
             string zipPath = Path.Combine(dir, assetName);
+            // 立即显示"下载中"，不依赖网络回调（下载快，DownloadProgressChanged
+            // 可能来不及触发，用户只见"准备下载"就 100% 了）。
+            Application.Current.Dispatcher.BeginInvoke(new Action(delegate
+            {
+                DownloadProgress = 0;
+                DownloadStatus = "下载中 0%";
+            }));
             using (var wc = new WebClient())
             {
                 wc.Headers[HttpRequestHeader.UserAgent] = "OneNetShare-Updater";
