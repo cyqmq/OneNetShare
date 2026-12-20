@@ -111,9 +111,9 @@ namespace WifiHotspot
             ReleaseInfo latest = dev[0];
             _latest = latest;
             HasRelease = true; LatestVersion = latest.Tag; DownloadUrl = latest.HtmlUrl; ReleaseNotes = latest.Body ?? "";
-            DateTime tagTime = ParseDevTagTime(latest.Tag);
-            DateTime buildTime = File.GetLastWriteTimeUtc(Assembly.GetExecutingAssembly().Location);
-            UpdateAvailable = tagTime != DateTime.MinValue && tagTime > buildTime.AddMinutes(15);
+            // 用 version.txt 的真实当前版本（发布 tag）对比，避免 exe 文件时间
+            // （构建时间早于 tag）误判同版本为"可更新"。
+            UpdateAvailable = !string.Equals(latest.Tag, CurrentVersion, StringComparison.Ordinal);
             return UpdateAvailable ? "发现新测试版: " + latest.Tag : "已是最新测试版: " + latest.Tag;
         }
 
@@ -289,6 +289,11 @@ namespace WifiHotspot
                 wc.DownloadFile(url, zipPath);
             }
 
+            Application.Current.Dispatcher.BeginInvoke(new Action(delegate
+            {
+                DownloadProgress = 100;
+                Status = "下载完成，正在解压更新包...";
+            }));
             string extractDir = Path.Combine(dir, "extract");
             if (Directory.Exists(extractDir)) Directory.Delete(extractDir, true);
             ZipFile.ExtractToDirectory(zipPath, extractDir);
