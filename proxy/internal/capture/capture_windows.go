@@ -16,6 +16,7 @@
 package capture
 
 import (
+	"encoding/binary"
 	"fmt"
 	"log"
 	"net"
@@ -239,6 +240,7 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 
 	stopCh := make(chan struct{})
 	var wg sync.WaitGroup
+	var lastCapLog time.Time
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -267,6 +269,25 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 				continue
 			}
 			captured.Add(1)
+			// 诊断：捕获的包是什么（src/dst/协议/端口）——判定手机到底发了公网
+			// TCP（SYN→应 conns>0）还是只有 UDP（QUIC/其他）。限流 5 秒一条。
+			if time.Since(lastCapLog) > 5*time.Second {
+				lastCapLog = time.Now()
+				proto := "?"
+				if buf[9] == 6 {
+					proto = "TCP"
+				} else if buf[9] == 17 {
+					proto = "UDP"
+				}
+				src := net.IP(append([]byte(nil), buf[12:16]...))
+				dst := net.IP(append([]byte(nil), buf[16:20]...))
+				sp, dp := "?", "?"
+				if n > 24 {
+					sp = fmt.Sprintf("%d", binary.BigEndian.Uint16(buf[20:22]))
+					dp = fmt.Sprintf("%d", binary.BigEndian.Uint16(buf[22:24]))
+				}
+				logger.Printf("capture: 捕获 src=%s:%s dst=%s:%s proto=%s len=%d", src, sp, dst, dp, proto, n)
+			}
 			pkt := append([]byte(nil), buf[:n]...)
 			device.Feed(pkt)
 		}
