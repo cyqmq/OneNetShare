@@ -36,6 +36,7 @@ namespace WifiHotspot
         private long _outboundCount;
         private long _mismatchCount;
         private long _matchedCount;
+        private long _lastReplyLogTicks;
 
         public static TrafficMonitor Shared
         {
@@ -303,6 +304,14 @@ namespace WifiHotspot
             if (outbound)
             {
                 Interlocked.Increment(ref _outboundCount);
+                // 回包（PC→手机，src=网关/公网IP dst=手机子网）：记录是否真的从热点口发出，
+                // 判定 204/DNS/公网回包到底出没出（诊断"手机没收到响应"是不是回包未发出）。
+                if (IsPrivateClient(info.Destination) && ShouldLogReply())
+                {
+                    WriteProbe("[probe][TTL监控] 出站回包 src=" + info.Source + ":" + info.SourcePort +
+                               " ttl=" + info.TTL + " dst=" + info.Destination + ":" + info.DestinationPort +
+                               " proto=" + info.ProtocolName + " ifIdx=" + interfaceIndex);
+                }
                 if (!IsLocalIP(info.Source) || IsLocalIP(info.Destination)) return;
                 CompareOutbound(info, interfaceIndex);
                 return;
@@ -330,6 +339,15 @@ namespace WifiHotspot
                                " proto=" + info.ProtocolName + " ifIdx=" + interfaceIndex);
                 }
             }
+        }
+
+        private bool ShouldLogReply()
+        {
+            long now = DateTime.UtcNow.Ticks;
+            long last = Interlocked.Read(ref _lastReplyLogTicks);
+            if (now - last < TimeSpan.FromSeconds(10).Ticks) return false;
+            Interlocked.Exchange(ref _lastReplyLogTicks, now);
+            return true;
         }
 
         private void CompareOutbound(FlowInfo info, uint interfaceIndex)
