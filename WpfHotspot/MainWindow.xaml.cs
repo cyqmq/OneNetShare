@@ -47,6 +47,17 @@ namespace WifiHotspot
                 Config.RefreshAdapters();
                 _timer.Start();
                 ShowPage("dashboard");
+                // 一键更新后自动启动热点（更新脚本写 .auto-start 标志）
+                try
+                {
+                    string autoStart = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".auto-start");
+                    if (System.IO.File.Exists(autoStart))
+                    {
+                        System.IO.File.Delete(autoStart);
+                        Dispatcher.BeginInvoke(new Action(delegate { Dash.StartHotspot(); }));
+                    }
+                }
+                catch { }
             };
             Closed += delegate { _timer.Stop(); };
         }
@@ -201,6 +212,10 @@ namespace WifiHotspot
         private void OpenDownload_Click(object sender, RoutedEventArgs e)
         {
             About.OpenDownload();
+        }
+        private void DownloadUpdate_Click(object sender, RoutedEventArgs e)
+        {
+            About.DownloadAndApply();
         }
         private void ExportDiagnostics_Click(object sender, RoutedEventArgs e)
         {
