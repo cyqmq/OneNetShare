@@ -26,10 +26,16 @@ func TestPhoneFilter(t *testing.T) {
 	if f == "false" {
 		t.Fatalf("无效子网返回 false")
 	}
-	// 应包含关键条件
-	for _, want := range []string{"ip.SrcAddr >= 192.168.137.0", "ip.SrcAddr <= 192.168.137.255", "ip.DstAddr != 255.255.255.255", "udp.DstPort != 67", "udp.DstPort != 68", "tcp or", "ip.DstAddr == 192.168.137.1", "udp.DstPort == 53", "ip.SrcAddr != 192.168.137.1"} {
+	// 应包含关键条件（dst=网关的 :53/:80 已移除，走 Windows 栈本机监听）
+	for _, want := range []string{"ip.SrcAddr >= 192.168.137.0", "ip.SrcAddr <= 192.168.137.255", "ip.DstAddr != 255.255.255.255", "udp.DstPort != 67", "udp.DstPort != 68", "tcp or", "ip.SrcAddr != 192.168.137.1", "ip.DstAddr < 192.168.137.0", "ip.DstAddr > 192.168.137.255"} {
 		if !contains(f, want) {
 			t.Fatalf("过滤缺少 %q\n%s", want, f)
+		}
+	}
+	// 不应再捕获网关:53/:80（走 Windows 栈真实监听）
+	for _, banned := range []string{"ip.DstAddr == 192.168.137.1", "udp.DstPort == 53", "tcp.DstPort == 80"} {
+		if contains(f, banned) {
+			t.Fatalf("过滤不应含 %q（网关:53/:80 应走 Windows 栈）\n%s", banned, f)
 		}
 	}
 	t.Logf("OK: 括号平衡 open=%d, 含关键条件", open)

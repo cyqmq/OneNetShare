@@ -10,8 +10,10 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -226,6 +228,20 @@ func main() {
 		} else {
 			defer captureStop()
 			logger.Printf("capture: 手机流量捕获已启动（热点口 %s，喂给用户态栈）", cfg.TUN.HotspotSubnet)
+		}
+
+		// 开 Windows IP 转发：用户态栈响应经 TUN 写回（writePacket → iface.Write），
+		// 由 Windows 按路由转发 TUN→热点口发给手机（源=公网IP 原样，不做 NAT）。
+		if out, err := exec.Command("netsh", "interface", "ipv4", "set", "global", "forwarding=enabled").CombinedOutput(); err != nil {
+			logger.Printf("开启 IP 转发失败: %v (%s)", err, strings.TrimSpace(string(out)))
+		} else {
+			logger.Printf("已开启 Windows IP 转发（TUN→热点口回包依赖）")
+		}
+
+		// Windows 栈 DNS 监听 0.0.0.0:53：手机查网关:53 走本机应答（经 Windows 栈，
+		// 一定达手机），绕开 WinDivert 注入不达（src=192.168.137.1 被源校验丢弃）。
+		if err := forge.StartWindowsDNSServer(); err != nil {
+			logger.Printf("Windows 栈 DNS 监听失败: %v（手机 DNS 将无应答）", err)
 		}
 
 		// 热点网关 :80 返回 204，让 Android 连通性检测通过（否则手机连网关:80 收 RST → 判无网）。

@@ -12,3 +12,57 @@ func startUDPListeners(m *Manager, mode string) error {
 }
 
 func markOutboundConn(conn *net.UDPConn) error { return nil }
+
+// StartWindowsDNSServer 在 Windows 栈上监听 0.0.0.0:53（UDP），真实应答手机
+// 发往网关 192.168.137.1:53 的 DNS 查询。响应经 Windows 栈正常回包（一定达
+// 手机），绕开 WinDivert 注入不达（src=192.168.137.1 被源校验丢弃）。
+// 前提：capture 过滤器不再捕获 dst=网关 UDP:53（让查询进 Windows 栈）。
+func (m *Manager) StartWindowsDNSServer() error {
+	addr := &net.UDPAddr{IP: net.IPv4zero, Port: 53}
+	conn, err := net.ListenUDP("udp", addr)
+	if err != nil {
+		return fmt.Errorf("监听 0.0.0.0:53 失败: %w", err)
+	}
+	m.logger.Printf("[deviceforge] Windows 栈 DNS 监听 0.0.0.0:53 已启动（手机查网关:53 走本机应答）")
+	go func() {
+		buf := make([]byte, 65535)
+		for {
+			n, raddr, err := conn.ReadFromUDP(buf)
+			if err != nil {
+				return
+			}
+			pkt := append([]byte(nil), buf[:n]...)
+			go m.handleWindowsDNS(conn, raddr, pkt)
+		}
+	}()
+	return nil
+}
+
+func (m *Manager) handleWindowsDNS(conn *net.UDPConn, raddr *net.UDPAddr, pkt []byte) {
+	cfg := m.loader.Get().DeviceForge
+	if !cfg.Enabled || !cfg.UDP.Enabled || !cfg.DNS.Enabled {
+		return
+	}
+	name := DNSQueryName(pkt)
+	m.logger.Printf("[probe][DNS监控] 手机查询 client=%s dst=192.168.137.1:53 name=%s", raddr.IP, name)
+	if cfg.DNS.IsEmbedded() && m.dns != nil {
+		queryCfg := cfg.DNS
+		queryCfg.ForceTCP = false
+		q, _ := NormalizeDNSQuery(pkt, queryCfg)
+		resp, hit, err := m.dns.resolve(q, cfg.DNS)
+		if err != nil {
+			m.logger.Printf("[probe][DNS证据] 手机查询 %s 已收到但上游查询失败: %v；判定=DNS 代理未转发成功", name, err)
+			return
+		}
+		source := "上游"
+		if hit {
+			source = "缓存"
+		}
+		m.logger.Printf("[probe][DNS代理] name=%s client=%s source=%s", name, raddr.IP, source)
+		if _, err := conn.WriteToUDP(resp, raddr); err != nil {
+			m.logger.Printf("[deviceforge] windows dns reply: %v", err)
+		}
+		return
+	}
+	m.logger.Printf("[probe][DNS代理] name=%s client=%s 非内嵌模式，跳过", name, raddr.IP)
+}

@@ -114,19 +114,15 @@ func closeHandle(h syscall.Handle) {
 
 // phoneFilter 生成捕获手机上行流量的 WinDivert 过滤器。
 // subnet 形如 192.168.137.0/24。捕获 src 在子网、dst 不在子网（去公网）的
-// TCP/UDP，以及 dst=网关(热点接口 IP) 的 UDP:53（DNS）。排除 DHCP（67/68）
-// 与受限广播 255.255.255.255（热点本地协议）。
+// TCP/UDP。排除 DHCP（67/68）与受限广播 255.255.255.255（热点本地协议）。
 //
 // 关键：
-//   - dst=网关 必须捕获 UDP:53。Windows 热点 DHCP 默认给客户端的 DNS=网关 IP
-//     （192.168.137.1），手机 DNS 查询目标是网关 192.168.137.1:53，若按 dst 在
-//     子网内排除，则手机 DNS 永不进用户态栈 → 解析失败 → 手机只发本地广播、不
-//     发 TCP。
-//   - dst=网关 的 TCP:80 必须捕获（Android 网络验证探测 网关:80）：用户态栈
-//     isCaptiveTarget 识别后**本地回 HTTP 204**，不 dial 上游（从校园网路由不到
-//     热点网关，i/o timeout）。热点网关 IP 在 Wi-Fi Direct 虚拟适配器上 Windows
-//     可能不认为是可绑定本地地址（bind WSAEADDRNOTAVAIL），无法真实监听，只能
-//     在用户态栈回包。代理 :18080 等其它网关 TCP 不捕获，走 Windows 栈本机响应。
+//   - dst=网关（192.168.137.1）的 UDP:53 / TCP:80 **不捕获**：手机 DNS 查询和
+//     Android 连通性探测走 Windows 正常栈，由本机真实监听应答——UDP:53（DNS
+//     转发器）与 :80（HTTP 204）。OS 标准路径回包**一定达手机**，而 WinDivert
+//     注入在 Wi-Fi Direct 热点上不达（src=192.168.137.1 被源校验丢弃）。
+//   - 公网 TCP/UDP（dst 不在子网）捕获喂用户态栈；响应经 **TUN 写回**（不做
+//     NAT，靠 IP 转发 TUN→热点口，源=公网IP 原样，绕开热点 NAT 反向丢包）。
 //   - src=网关 排除，避免捕获 PC 自己从热点接口发出的包（响应/上游）。
 func phoneFilter(subnet string, gateway net.IP) string {
 	_, ipNet, err := net.ParseCIDR(subnet)
@@ -156,13 +152,9 @@ func phoneFilter(subnet string, gateway net.IP) string {
 	if gwStr != "" {
 		srcCond += " and (ip.SrcAddr != " + gwStr + ")"
 	}
-	// dst 不在子网（去公网，TCP/UDP 都捕获）或 dst=网关的 UDP:53（DNS）
-	// 或 dst=网关的 TCP:80（Android captive portal 探测，用户态栈本地回 204）。
+	// dst 不在子网（去公网，TCP/UDP 都捕获）。网关 :53/:80 走 Windows 栈本机监听。
 	dstCond := "(ip.DstAddr < " + netStr + ") or (ip.DstAddr > " + bcastStr + ")"
-	if gwStr != "" {
-		dstCond += " or ((ip.DstAddr == " + gwStr + ") and udp and (udp.DstPort == 53))"
-		dstCond += " or ((ip.DstAddr == " + gwStr + ") and tcp and (tcp.DstPort == 80))"
-	}
+	_ = gwStr
 
 	return "((" + srcCond +
 		") and ((" + dstCond +
@@ -239,14 +231,11 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 	var currentIfIdx atomic.Uint32
 	currentIfIdx.Store(ifIdx)
 
-	// 响应注入：WinDivertSend(Outbound=1) 路由出热点口。
-	device.SetEgress(func(pkt []byte) error {
-		err := send(h, pkt, currentIfIdx.Load())
-		if err == nil {
-			injected.Add(1)
-		}
-		return err
-	})
+	// 响应回包：不再用 WinDivert 注入（在 Wi-Fi Direct 热点上不达手机，
+	// src=192.168.137.1 被源校验丢弃）。用户态栈响应走默认 **TUN 写回**
+	// （writePacket → iface.Write），由 Windows IP 转发 TUN→热点口发给手机，
+	// 源=公网IP 原样、不做 NAT，绕开热点 NAT 反向丢包与注入不达两个死结。
+	logger.Printf("capture: 响应经 TUN 写回（无 WinDivert 注入）")
 
 	stopCh := make(chan struct{})
 	var wg sync.WaitGroup
