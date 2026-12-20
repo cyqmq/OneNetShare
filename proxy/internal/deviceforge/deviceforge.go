@@ -177,6 +177,12 @@ func (m *Manager) allowed(cfg config.DeviceForgeConfig, port uint16) bool {
 	if cfg.UDP.AllPorts {
 		return true
 	}
+	// TUN 透明模式：未显式配置 UDP 白名单（TargetPorts 空）时允许所有 UDP——
+	// 手机要全通（QUIC:443、微信/QQ、游戏），不能只放行 DNS/NTP/mDNS/DHCP。
+	// 否则"阻止未知 UDP 转发"会掐断抖音/微信的 UDP（用户实测 HTTP 通但 UDP 不行）。
+	if len(cfg.UDP.TargetPorts) == 0 {
+		return true
+	}
 	for _, p := range cfg.UDP.TargetPorts {
 		if uint16(p) == port {
 			return true
