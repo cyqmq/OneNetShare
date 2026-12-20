@@ -258,7 +258,9 @@ namespace WifiHotspot
             Busy = true;
             DownloadProgress = 0;
             DownloadReady = false;
-            DownloadStatus = "准备下载...";
+            // 同步设"下载中 0%"（UI 线程）：下载极快（~15MB，1 秒内），DownloadProgressChanged
+            // 和下载完成的 BeginInvoke 可能来不及按序显示，若在此设"准备下载..."会被覆盖卡住。
+            DownloadStatus = "下载中 0%";
             Status = "正在下载更新包...";
             Task.Run(delegate
             {
@@ -297,13 +299,8 @@ namespace WifiHotspot
             string dir = Path.Combine(Path.GetTempPath(), "OneNetShare-update", LatestVersion);
             Directory.CreateDirectory(dir);
             string zipPath = Path.Combine(dir, assetName);
-            // 立即显示"下载中"，不依赖网络回调（下载快，DownloadProgressChanged
-            // 可能来不及触发，用户只见"准备下载"就 100% 了）。
-            Application.Current.Dispatcher.BeginInvoke(new Action(delegate
-            {
-                DownloadProgress = 0;
-                DownloadStatus = "下载中 0%";
-            }));
+            // 下载状态由 StartDownload 同步设"下载中 0%"，这里不再 BeginInvoke 覆盖
+            // （后台 BeginInvoke 与下载完成的 BeginInvoke 竞态，可能最后显示"下载中 0%"卡住）。
             using (var wc = new WebClient())
             {
                 wc.Headers[HttpRequestHeader.UserAgent] = "OneNetShare-Updater";
