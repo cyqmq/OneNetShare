@@ -58,6 +58,17 @@ namespace WifiHotspot
             {
                 if (_currentVersion == null)
                 {
+                    // 优先读程序目录 version.txt（release 打包时写入实际 tag，如 dev-20261220-...-sha）。
+                    try
+                    {
+                        string vf = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "version.txt");
+                        if (File.Exists(vf))
+                        {
+                            string t = File.ReadAllText(vf).Trim();
+                            if (!string.IsNullOrEmpty(t)) { _currentVersion = t; return _currentVersion; }
+                        }
+                    }
+                    catch { }
                     var v = Assembly.GetExecutingAssembly().GetName().Version;
                     _currentVersion = v == null ? "1.0.0" : string.Format("{0}.{1}.{2}", v.Major, v.Minor, v.Build);
                 }
@@ -215,33 +226,46 @@ namespace WifiHotspot
         }
 
         // ---- 一键更新：下载 zip → 解压 → 停代理 → 退出后替换 → 自动重启+启动热点 ----
-        public void DownloadAndApply()
+        // ---- 一键更新：阶段1 下载（进度条）→ 阶段2 重启完成 ----
+        private string _stageDir;
+        private string _cfgBak;
+        private int _downloadProgress;
+        public int DownloadProgress { get { return _downloadProgress; } set { _downloadProgress = value; OnPropertyChanged("DownloadProgress"); } }
+        private bool _downloadReady;
+        public bool DownloadReady { get { return _downloadReady; } set { _downloadReady = value; OnPropertyChanged("DownloadReady"); } }
+
+        public void StartDownload()
         {
             if (Busy) return;
             if (!HasRelease || _latest == null || string.IsNullOrEmpty(LatestVersion))
             {
-                Status = "请先点击「检查更新」，再一键更新。";
+                Status = "请先点击「检查更新」，再下载更新。";
                 return;
             }
             Busy = true;
-            Status = "准备一键更新...";
+            DownloadProgress = 0;
+            DownloadReady = false;
+            Status = "正在下载更新包...";
             Task.Run(delegate
             {
                 string result;
-                try { result = ApplyUpdate(); }
-                catch (Exception ex) { result = "一键更新失败: " + ex.Message; }
+                try { result = DownloadAndExtract(); }
+                catch (Exception ex) { result = "下载更新失败: " + ex.Message; }
                 string final = result;
                 Application.Current.Dispatcher.BeginInvoke(new Action(delegate
                 {
                     Status = final;
                     Busy = false;
-                    if (final.StartsWith("更新已启动"))
-                        Application.Current.Shutdown();
+                    if (final == "已下载")
+                    {
+                        DownloadReady = true;
+                        Status = "已下载，点击「重启以完成更新」。";
+                    }
                 }));
             });
         }
 
-        private string ApplyUpdate()
+        private string DownloadAndExtract()
         {
             string arch = Environment.Is64BitProcess ? "x64" : "x86";
             string assetName = "OneNetShare-windows-" + arch + "-" + LatestVersion + ".zip";
@@ -254,54 +278,81 @@ namespace WifiHotspot
             string dir = Path.Combine(Path.GetTempPath(), "OneNetShare-update", LatestVersion);
             Directory.CreateDirectory(dir);
             string zipPath = Path.Combine(dir, assetName);
-            Status = "正在下载更新包...";
             using (var wc = new WebClient())
             {
                 wc.Headers[HttpRequestHeader.UserAgent] = "OneNetShare-Updater";
+                wc.DownloadProgressChanged += delegate(object s, DownloadProgressChangedEventArgs e)
+                {
+                    int p = e.ProgressPercentage;
+                    Application.Current.Dispatcher.BeginInvoke(new Action(delegate { DownloadProgress = p; }));
+                };
                 wc.DownloadFile(url, zipPath);
             }
 
-            Status = "正在解压更新包...";
             string extractDir = Path.Combine(dir, "extract");
             if (Directory.Exists(extractDir)) Directory.Delete(extractDir, true);
             ZipFile.ExtractToDirectory(zipPath, extractDir);
             string stage = Path.Combine(extractDir, arch);
             if (!Directory.Exists(stage)) return "解压后未找到 " + arch + " 目录，更新中止。";
 
-            Status = "正在停止代理...";
-            try { ProxyProcessManager.Stop(); } catch { }
+            _stageDir = stage;
+            _cfgBak = Path.Combine(dir, "config.json");
+            return "已下载";
+        }
 
-            string appDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
-            string cfgBak = Path.Combine(dir, "config.json");
-            try { if (File.Exists(Path.Combine(appDir, "config.json"))) File.Copy(Path.Combine(appDir, "config.json"), cfgBak, true); } catch { }
-
-            string bat = Path.Combine(Path.GetTempPath(), "OneNetShare-update.bat");
-            string script =
-                "@echo off\r\n" +
-                "timeout /t 2 /nobreak >nul\r\n" +
-                "taskkill /f /im WpfHotspot.exe >nul 2>&1\r\n" +
-                "taskkill /f /im WifiHotspot.exe >nul 2>&1\r\n" +
-                "taskkill /f /im hotspot-proxy.exe >nul 2>&1\r\n" +
-                "taskkill /f /im hotspot-auth-test.exe >nul 2>&1\r\n" +
-                "timeout /t 1 /nobreak >nul\r\n" +
-                "set SRC=%~1\r\n" +
-                "set DST=%~2\r\n" +
-                "set CFG=%~3\r\n" +
-                "if exist \"%DST%.bak\" rmdir /s /q \"%DST%.bak\"\r\n" +
-                "move \"%DST%\" \"%DST%.bak\" >nul 2>&1\r\n" +
-                "robocopy \"%SRC%\" \"%DST%\" /e /nfl /ndl /njh /njs /np >nul 2>&1\r\n" +
-                "if exist \"%CFG%\" copy /y \"%CFG%\" \"%DST%\\config.json\" >nul 2>&1\r\n" +
-                "echo 1 > \"%DST%\\.auto-start\"\r\n" +
-                "start \"\" \"%DST%\\WpfHotspot.exe\"\r\n" +
-                "del /f /q \"%~f0\" >nul 2>&1\r\n";
-            File.WriteAllText(bat, script, Encoding.Default);
-            var psi = new ProcessStartInfo(bat, "\"" + stage + "\" \"" + appDir + "\" \"" + cfgBak + "\"")
+        public void RestartAfterUpdate()
+        {
+            if (Busy) return;
+            if (string.IsNullOrEmpty(_stageDir)) { Status = "尚未下载更新包，请先点击「下载更新」。"; return; }
+            Busy = true;
+            Status = "正在重启以完成更新...";
+            Task.Run(delegate
             {
-                WindowStyle = ProcessWindowStyle.Hidden,
-                UseShellExecute = true
-            };
-            Process.Start(psi);
-            return "更新已启动，将自动替换程序并重启（重启后自动启动热点）。";
+                string result;
+                try
+                {
+                    try { ProxyProcessManager.Stop(); } catch { }
+                    string appDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
+                    try { if (File.Exists(Path.Combine(appDir, "config.json"))) File.Copy(Path.Combine(appDir, "config.json"), _cfgBak, true); } catch { }
+
+                    string bat = Path.Combine(Path.GetTempPath(), "OneNetShare-update.bat");
+                    string script =
+                        "@echo off\r\n" +
+                        "timeout /t 2 /nobreak >nul\r\n" +
+                        "taskkill /f /im WpfHotspot.exe >nul 2>&1\r\n" +
+                        "taskkill /f /im WifiHotspot.exe >nul 2>&1\r\n" +
+                        "taskkill /f /im hotspot-proxy.exe >nul 2>&1\r\n" +
+                        "taskkill /f /im hotspot-auth-test.exe >nul 2>&1\r\n" +
+                        "timeout /t 1 /nobreak >nul\r\n" +
+                        "set SRC=%~1\r\n" +
+                        "set DST=%~2\r\n" +
+                        "set CFG=%~3\r\n" +
+                        "if exist \"%DST%.bak\" rmdir /s /q \"%DST%.bak\"\r\n" +
+                        "move \"%DST%\" \"%DST%.bak\" >nul 2>&1\r\n" +
+                        "robocopy \"%SRC%\" \"%DST%\" /e /nfl /ndl /njh /njs /np >nul 2>&1\r\n" +
+                        "if exist \"%CFG%\" copy /y \"%CFG%\" \"%DST%\\config.json\" >nul 2>&1\r\n" +
+                        "echo 1 > \"%DST%\\.auto-start\"\r\n" +
+                        "start \"\" \"%DST%\\WpfHotspot.exe\"\r\n" +
+                        "del /f /q \"%~f0\" >nul 2>&1\r\n";
+                    File.WriteAllText(bat, script, Encoding.Default);
+                    var psi = new ProcessStartInfo(bat, "\"" + _stageDir + "\" \"" + appDir + "\" \"" + _cfgBak + "\"")
+                    {
+                        WindowStyle = ProcessWindowStyle.Hidden,
+                        UseShellExecute = true
+                    };
+                    Process.Start(psi);
+                    result = "重启已启动";
+                }
+                catch (Exception ex) { result = "重启失败: " + ex.Message; }
+                string final = result;
+                Application.Current.Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    Status = final;
+                    Busy = false;
+                    if (final == "重启已启动")
+                        Application.Current.Shutdown();
+                }));
+            });
         }
 
         // ---- 导出设置/诊断（供排障，用户选择保存位置） ----

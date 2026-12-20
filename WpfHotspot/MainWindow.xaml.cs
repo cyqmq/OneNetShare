@@ -215,7 +215,11 @@ namespace WifiHotspot
         }
         private void DownloadUpdate_Click(object sender, RoutedEventArgs e)
         {
-            About.DownloadAndApply();
+            About.StartDownload();
+        }
+        private void RestartUpdate_Click(object sender, RoutedEventArgs e)
+        {
+            About.RestartAfterUpdate();
         }
         private void ExportDiagnostics_Click(object sender, RoutedEventArgs e)
         {

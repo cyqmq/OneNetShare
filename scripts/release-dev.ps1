@@ -87,6 +87,8 @@ foreach ($arch in @("x64","x86")) {
     Copy-Item (Join-Path $repo "WpfHotspot\bin\$arch\Release\MaterialDesignThemes.Wpf.dll") (Join-Path $stage "MaterialDesignThemes.Wpf.dll") -Force
     Copy-Item (Join-Path $repo "WpfHotspot\bin\$arch\Release\MaterialDesignColors.dll") (Join-Path $stage "MaterialDesignColors.dll") -Force
     Copy-Item (Join-Path $repo "WpfHotspot\bin\$arch\Release\Microsoft.Xaml.Behaviors.dll") (Join-Path $stage "Microsoft.Xaml.Behaviors.dll") -Force
+    # 实际版本号（GUI「关于」页显示真实 tag，而非程序集 1.1.2）
+    Set-Content -Path (Join-Path $stage "version.txt") -Value $Tag -Encoding ASCII
     Write-Host "== staged $arch =="
 }
 
