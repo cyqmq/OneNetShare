@@ -31,7 +31,13 @@ namespace WifiHotspot
         // 最近一次检查命中的发布（一键更新用）
         private ReleaseInfo _latest;
         private bool _busy;
-        public bool Busy { get { return _busy; } set { _busy = value; OnPropertyChanged("Busy"); } }
+        public bool Busy
+        {
+            get { return _busy; }
+            set { _busy = value; OnPropertyChanged("Busy"); OnPropertyChanged("CanDownload"); }
+        }
+        // 下载更新按钮可点：有发布 且 不在忙（下载/重启中）——点击后立即变灰。
+        public bool CanDownload { get { return HasRelease && !Busy; } }
 
         private string _status = "点击「检查更新」获取最新版本。";
         public string Status { get { return _status; } set { _status = value; OnPropertyChanged("Status"); } }
@@ -40,7 +46,11 @@ namespace WifiHotspot
         public bool UpdateAvailable { get { return _updateAvailable; } set { _updateAvailable = value; OnPropertyChanged("UpdateAvailable"); } }
 
         private bool _hasRelease;
-        public bool HasRelease { get { return _hasRelease; } set { _hasRelease = value; OnPropertyChanged("HasRelease"); } }
+        public bool HasRelease
+        {
+            get { return _hasRelease; }
+            set { _hasRelease = value; OnPropertyChanged("HasRelease"); OnPropertyChanged("CanDownload"); }
+        }
 
         private string _latestVersion = "";
         public string LatestVersion { get { return _latestVersion; } set { _latestVersion = value; OnPropertyChanged("LatestVersion"); } }
@@ -233,6 +243,9 @@ namespace WifiHotspot
         public int DownloadProgress { get { return _downloadProgress; } set { _downloadProgress = value; OnPropertyChanged("DownloadProgress"); } }
         private bool _downloadReady;
         public bool DownloadReady { get { return _downloadReady; } set { _downloadReady = value; OnPropertyChanged("DownloadReady"); } }
+        private string _downloadStatus = "";
+        // 进度条旁文本：说明进度条"代表什么"（下载中 X% / 解压中 / 已就绪）。
+        public string DownloadStatus { get { return _downloadStatus; } set { _downloadStatus = value; OnPropertyChanged("DownloadStatus"); } }
 
         public void StartDownload()
         {
@@ -245,6 +258,7 @@ namespace WifiHotspot
             Busy = true;
             DownloadProgress = 0;
             DownloadReady = false;
+            DownloadStatus = "准备下载...";
             Status = "正在下载更新包...";
             Task.Run(delegate
             {
@@ -259,7 +273,12 @@ namespace WifiHotspot
                     if (final == "已下载")
                     {
                         DownloadReady = true;
+                        DownloadStatus = "已就绪，可重启完成更新。";
                         Status = "已下载，点击「重启以完成更新」。";
+                    }
+                    else
+                    {
+                        DownloadStatus = "失败：" + final;
                     }
                 }));
             });
@@ -284,7 +303,11 @@ namespace WifiHotspot
                 wc.DownloadProgressChanged += delegate(object s, DownloadProgressChangedEventArgs e)
                 {
                     int p = e.ProgressPercentage;
-                    Application.Current.Dispatcher.BeginInvoke(new Action(delegate { DownloadProgress = p; }));
+                    Application.Current.Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        DownloadProgress = p;
+                        DownloadStatus = "下载中 " + p + "%";
+                    }));
                 };
                 wc.DownloadFile(url, zipPath);
             }
@@ -292,6 +315,7 @@ namespace WifiHotspot
             Application.Current.Dispatcher.BeginInvoke(new Action(delegate
             {
                 DownloadProgress = 100;
+                DownloadStatus = "下载完成，正在解压更新包...";
                 Status = "下载完成，正在解压更新包...";
             }));
             string extractDir = Path.Combine(dir, "extract");
