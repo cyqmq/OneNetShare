@@ -113,15 +113,21 @@ func closeHandle(h syscall.Handle) {
 }
 
 // phoneFilter 生成捕获手机上行流量的 WinDivert 过滤器。
-// subnet 形如 192.168.137.0/24。捕获 src 在子网、dst 不在子网（去公网）或
-// dst=网关（热点接口 IP）的 TCP/UDP；排除 DHCP（67/68）与受限广播
-// 255.255.255.255（热点本地协议）。
+// subnet 形如 192.168.137.0/24。捕获 src 在子网、dst 不在子网（去公网）的
+// TCP/UDP，以及 dst=网关(热点接口 IP) 的 UDP:53（DNS）。排除 DHCP（67/68）
+// 与受限广播 255.255.255.255（热点本地协议）。
 //
-// 关键：dst=网关 必须捕获。Windows 热点 DHCP 默认给客户端的 DNS=网关 IP
-// （192.168.137.1），手机 DNS 查询目标是网关 192.168.137.1:53，若按 dst 在
-// 子网内排除，则手机 DNS 永不进用户态栈 → 解析失败 → 手机只发本地广播、不发
-// TCP。同理手机发往网关的代理（:18080）也要捕获。src=网关 排除，避免捕获
-// PC 自己从热点接口发出的包（响应/上游）造成干扰或自环。
+// 关键：
+//   - dst=网关 必须捕获 UDP:53。Windows 热点 DHCP 默认给客户端的 DNS=网关 IP
+//     （192.168.137.1），手机 DNS 查询目标是网关 192.168.137.1:53，若按 dst 在
+//     子网内排除，则手机 DNS 永不进用户态栈 → 解析失败 → 手机只发本地广播、不
+//     发 TCP。
+//   - dst=网关 的 TCP（如 Android 网络验证探测 网关:80、代理 :18080）**不捕获**：
+//     发往网关本机的流量应由本机服务响应（代理 :18080）或由 Windows 回 RST
+//     （无监听端口），**不应 dial 上游公网**——否则用户态栈 handleSYN 用物理网卡
+//     源去 dial 192.168.137.1:80，从校园网路由不到热点网关，i/o timeout，手机
+//     卡在 captive portal 检测、永远不走公网 TCP。
+//   - src=网关 排除，避免捕获 PC 自己从热点接口发出的包（响应/上游）。
 func phoneFilter(subnet string, gateway net.IP) string {
 	_, ipNet, err := net.ParseCIDR(subnet)
 	if err != nil {
@@ -150,10 +156,10 @@ func phoneFilter(subnet string, gateway net.IP) string {
 	if gwStr != "" {
 		srcCond += " and (ip.SrcAddr != " + gwStr + ")"
 	}
-	// dst 不在子网（去公网）或 dst=网关（手机 DNS/代理发往网关）
+	// dst 不在子网（去公网，TCP/UDP 都捕获）或 dst=网关的 UDP:53（DNS）
 	dstCond := "(ip.DstAddr < " + netStr + ") or (ip.DstAddr > " + bcastStr + ")"
 	if gwStr != "" {
-		dstCond += " or (ip.DstAddr == " + gwStr + ")"
+		dstCond += " or ((ip.DstAddr == " + gwStr + ") and udp and (udp.DstPort == 53))"
 	}
 
 	return "((" + srcCond +

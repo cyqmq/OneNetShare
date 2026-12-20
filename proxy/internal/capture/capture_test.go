@@ -27,7 +27,7 @@ func TestPhoneFilter(t *testing.T) {
 		t.Fatalf("无效子网返回 false")
 	}
 	// 应包含关键条件
-	for _, want := range []string{"ip.SrcAddr >= 192.168.137.0", "ip.SrcAddr <= 192.168.137.255", "ip.DstAddr != 255.255.255.255", "udp.DstPort != 67", "udp.DstPort != 68", "tcp or", "ip.DstAddr == 192.168.137.1", "ip.SrcAddr != 192.168.137.1"} {
+	for _, want := range []string{"ip.SrcAddr >= 192.168.137.0", "ip.SrcAddr <= 192.168.137.255", "ip.DstAddr != 255.255.255.255", "udp.DstPort != 67", "udp.DstPort != 68", "tcp or", "ip.DstAddr == 192.168.137.1", "udp.DstPort == 53", "ip.SrcAddr != 192.168.137.1"} {
 		if !contains(f, want) {
 			t.Fatalf("过滤缺少 %q\n%s", want, f)
 		}
