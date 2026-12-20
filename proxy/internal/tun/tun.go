@@ -84,6 +84,7 @@ type Device struct {
 	httpEngine     *headers.Engine
 	monitor        *monitor.Tracker
 	outbound       *outboundguard.Guard
+	captiveMatch   func(host string) bool // Host 命中 captive 域名 → 本地回 204
 	ipid           uint16
 	ttl            byte
 	mss            int
@@ -142,6 +143,11 @@ func (d *Device) isCaptiveTarget(dstIP net.IP, dstPort uint16) bool {
 func (d *Device) SetUDPHandler(h UDPHandler) { d.udpHandler = h }
 
 func (d *Device) SetHTTPEngine(engine *headers.Engine) { d.httpEngine = engine }
+
+// SetCaptiveMatch 设置 captive 域名匹配函数（Host 命中即本地回 204）。
+// 处理小米/Android captive portal 探测（connect.rom.miui.com 等），不依赖
+// 上游可达性——校园网可能对 :80 拦截/返回非 204，导致 Android 判「无法访问互联网」。
+func (d *Device) SetCaptiveMatch(match func(host string) bool) { d.captiveMatch = match }
 
 func (d *Device) SetMonitor(tracker *monitor.Tracker) { d.monitor = tracker }
 
@@ -469,10 +475,25 @@ func (d *Device) handlePacket(pkt []byte) {
 		if dstPort == 80 && d.httpEngine != nil {
 			c.httpMu.Lock()
 			if c.http == nil {
-				c.http = &httpStreamRewriter{engine: d.httpEngine, clientIP: c.clientIP.String()}
+				c.http = &httpStreamRewriter{engine: d.httpEngine, clientIP: c.clientIP.String(), captiveMatch: d.captiveMatch}
 			}
 			rewritten, err := c.http.Rewrite(payload)
+			captive := c.http.captive
 			c.httpMu.Unlock()
+			// 小米/Android captive portal 探测（Host=connect.rom.miui.com 等）：
+			// 本地回 HTTP 204 让连通性检测通过，不转发上游（校园网可能拦 :80）。
+			if captive {
+				c.stateMu.Lock()
+				c.ack = seq + uint32(len(payload))
+				c.stateMu.Unlock()
+				d.logger.Printf("[tun] captive HTTP 探测 %s:%d -> %s:%d 回 204（Host 命中）",
+					srcIP, srcPort, dstIP, dstPort)
+				if c.upstream != nil {
+					c.upstream.Close()
+				}
+				d.sendCaptiveResponse(c)
+				return
+			}
 			if err == nil && len(rewritten) > 0 {
 				data = rewritten
 			}

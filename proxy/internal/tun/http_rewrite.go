@@ -10,9 +10,11 @@ import (
 )
 
 type httpStreamRewriter struct {
-	engine   *headers.Engine
-	clientIP string
-	buf      []byte
+	engine       *headers.Engine
+	clientIP     string
+	captiveMatch func(host string) bool
+	captive      bool // 首个请求 Host 命中 captive 域名 → 连接回 204，不转发上游
+	buf          []byte
 }
 
 func (r *httpStreamRewriter) Rewrite(p []byte) ([]byte, error) {
@@ -61,6 +63,11 @@ func (r *httpStreamRewriter) rewriteHeader(header []byte) ([]byte, error) {
 	req, err := headers.ParseRequest(bufio.NewReader(bytes.NewReader(header)))
 	if err != nil {
 		return nil, err
+	}
+	// 小米/Android captive portal 探测（Host=connect.rom.miui.com 等）：标记本连接
+	// 为 captive，由 tun.go 在转发上游前本地回 HTTP 204，让连通性检测通过。
+	if r.captiveMatch != nil && req.Host != "" && r.captiveMatch(req.Host) {
+		r.captive = true
 	}
 	_, rewritten, err := r.engine.RewriteWithClientExact(req, "", r.clientIP)
 	if err != nil {

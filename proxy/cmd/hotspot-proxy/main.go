@@ -188,6 +188,17 @@ func main() {
 		tunDev.SetHTTPEngine(headerEngine)
 		tunDev.SetMonitor(tracker)
 		tunDev.SetOutboundGuard(outbound)
+		// captive 域名（含小米 connect.rom.miui.com）Host 命中 → TUN 本地回 204，
+		// 让 Android 连通性检测通过（否则判「无法访问互联网」拦 App）。
+		tunDev.SetCaptiveMatch(func(host string) bool {
+			h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+			// 小米/HyperOS captive 探测：无论配置文件是否显式列出都匹配（用户
+			// 配置可能沿用旧模板缺 connect.rom.miui.com）。
+			if h == "connect.rom.miui.com" || h == "rom.miui.com" || strings.HasSuffix(h, ".rom.miui.com") {
+				return true
+			}
+			return config.CaptiveDomainMatch(loader.Get().DeviceForge.Captive, h)
+		})
 		if cfg.Network.MtuClamp {
 			tunDev.SetMSS(cfg.Network.MssClamp)
 		}

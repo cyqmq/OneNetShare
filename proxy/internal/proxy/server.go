@@ -426,11 +426,10 @@ func (s *Server) relayConnect(client *net.TCPConn, reader *bufio.Reader, dst str
 	if _, _, err := net.SplitHostPort(dst); err != nil {
 		dst = net.JoinHostPort(dst, "443")
 	}
-	host, _, _ := net.SplitHostPort(dst)
-	cfg := s.loader.Get()
-	if cfg.DeviceForge.Enabled && config.CaptiveHostMatch(cfg.DeviceForge.Captive, host) {
-		return
-	}
+	// captive 域名 HTTPS 探测（CONNECT connect.rom.miui.com:443）不静默丢弃：
+	// 丢弃会让 Android 收连接重置 → 判探测失败 → 「无法访问互联网」→ 拦 App。
+	// 转发到真实服务器（可达时返回真实 204，Android 判定网络可用）；若不可达
+	// dial 失败回 502，Android 换下一个探测（HTTP 探测已由 handleCaptive 回 204）。
 	target, err := s.dial(dst)
 	if err != nil {
 		io.WriteString(client, "HTTP/1.1 502 Bad Gateway\r\n\r\n")

@@ -17,6 +17,12 @@ var defaultCaptiveDomains = []string{
 	"nmcheck.gnome.org",
 	"network-test.debian.org",
 	"www.google.com",
+	// 小米/HyperOS 的 captive portal 探测（Android 连热点后查此域名是否返回
+	// 204，判网络可用）。之前缺失 → 不拦截 → 转发上游（校园网可能返回非 204
+	// 或拦截）→ Android 判「无法访问互联网」→ 拦 App。加入后本地回 204 让验证通过。
+	"connect.rom.miui.com",
+	"rom.miui.com",
+	"miui.com",
 }
 
 var defaultCaptiveDNSDomains = []string{
