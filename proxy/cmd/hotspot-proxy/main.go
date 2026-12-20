@@ -43,6 +43,44 @@ func (s logSink) Emit(e auth.Event) {
 	s.logger.Printf("[auth:%s] %s", e.Level, e.Message)
 }
 
+// hotspotGatewayIP 返回热点子网网关 IP（子网网络地址 + 1，Windows 热点默认 .1）。
+func hotspotGatewayIP(subnet string) string {
+	_, ipNet, err := net.ParseCIDR(subnet)
+	if err != nil {
+		return ""
+	}
+	ip := ipNet.IP.To4()
+	if ip == nil || len(ipNet.Mask) != 4 {
+		return ""
+	}
+	gw := make(net.IP, 4)
+	copy(gw, ip)
+	gw[3]++
+	return gw.String()
+}
+
+// startCaptivePortal 在热点网关 IP:80 监听，对任意请求返回 HTTP 204 No Content，
+// 让 Android 的 captive portal / 连通性检测通过。否则手机连 192.168.137.1:80
+// 收 RST（无监听）→ Android 判定"无网络"→ 手机永远不走公网 TCP。
+// 仅监听网关 IP，不影响代理自身 :18080 与其它 :80 服务。
+func startCaptivePortal(gatewayIP string, logger *log.Logger) {
+	if gatewayIP == "" {
+		return
+	}
+	addr := net.JoinHostPort(gatewayIP, "80")
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	srv := &http.Server{Addr: addr, Handler: mux}
+	go func() {
+		if err := srv.ListenAndServe(); err != nil {
+			logger.Printf("captive portal 监听 %s 失败: %v", addr, err)
+		}
+	}()
+	logger.Printf("captive portal 已监听 %s（任意请求返回 204）", addr)
+}
+
 func main() {
 	showVersion := flag.Bool("version", false, "显示版本")
 	configPath := flag.String("config", "", "配置文件路径")
@@ -190,6 +228,11 @@ func main() {
 		} else {
 			defer captureStop()
 			logger.Printf("capture: 手机流量捕获已启动（热点口 %s，喂给用户态栈）", cfg.TUN.HotspotSubnet)
+		}
+
+		// 热点网关 :80 返回 204，让 Android 连通性检测通过（否则手机连网关:80 收 RST → 判无网）。
+		if gw := hotspotGatewayIP(cfg.TUN.HotspotSubnet); gw != "" {
+			startCaptivePortal(gw, logger)
 		}
 
 		proxyServer := proxy.NewServer(loader, logger, tracker)
