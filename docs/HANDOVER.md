@@ -295,6 +295,13 @@ pktmon 抓包（20:35 / 21:38）证据链：
 
 - **待实机验证**：① 修复后 `dial_ok>0`、`down_bytes>0`、`conns>0`（手机连公网成功）；② 日志 `dial <公网IP>:80` 而非 `dial 192.168.137.1:80`；③ 若仍 `dial_err` 高，检查上游 dial 是否仍进 TUN（默认路由应只有校园网）或校园网限制；④ 若 `已注入>0` 但手机仍无数据，则 Outbound 注入被拦，可试 `Outbound=0` 或改用 TUN 写并确保 IP 转发。
 
+**第五根因（实锤，2026-12-20 19:40 probe.log）——手机 captive portal 探测到网关:80 无监听收 RST → Android 判"无网络"**：
+
+- **现象**（DNS 改为 `192.168.137.1` 后）：`手机查询>0`（19:38:36 起，含 `connectivitycheck.gstatic.com`/`clients3.google.com`）、`[probe][DNS代理] source=上游/缓存`（手机 DNS 解析成功）、`已捕获 1615 包 已注入 1467 包`（注入恢复），但 **`conns=0 dial_ok=0 dial_err=0`**，`[probe][TTL监控] 入站 src=192.168.137.169 dst=192.168.137.1:80` **每 ~3 秒一次**、**无任何公网 TCP**。
+- **根因**：手机（Android/Xiaomi）连通性检测**先探测网关 `192.168.137.1:80`**（captive portal / 网络验证）。此 TCP 走 Windows 正常栈（`e58c828` 后过滤器不捕获网关 TCP），**无监听 :80 → Windows 回 RST** → Android 判定"无网络"→ 手机**永远不走公网 TCP**（`conns=0`），DNS 虽解析成功但不用于公网。`已注入>0` 只说明 DNS 响应注入成功，不表示手机已连公网。
+- **修复（`963ce7e`）**：新增 `startCaptivePortal` 在**热点网关 IP:80** 监听（`hotspotGatewayIP` 从子网算 `.1`），对任意请求返回 **HTTP 204 No Content**——Android 连通性检测通过 → 手机进入"可用"态 → 走公网 TCP（dst 公网 → 捕获 → 用户态栈 → dial 校园网）。仅监听网关 IP，不影响代理自身 :18080 与其它 :80 服务。
+- **待实机验证**：① 日志见 `captive portal 已监听 192.168.137.1:80`；② `conns>0 dial_ok>0 down_bytes>0`、`dial <公网IP>`；③ 若手机仍 `conns=0` 且继续 `gateway:80`，则 DNS 响应注入虽计数但未达手机（Outbound 注入被拦/未路由出热点口），需查注入 ifIdx 或改用 Windows 栈 DNS 监听。
+
 ## 附录 A：代码审查发现（2026-12-16）
 
 ### 已修复
