@@ -3,6 +3,7 @@
 package deviceforge
 
 import (
+	"encoding/binary"
 	"fmt"
 	"net"
 )
@@ -58,7 +59,26 @@ func (m *Manager) handleWindowsDNS(conn *net.UDPConn, raddr *net.UDPAddr, pkt []
 		if hit {
 			source = "缓存"
 		}
-		m.logger.Printf("[probe][DNS代理] name=%s client=%s source=%s", name, raddr.IP, source)
+		// 响应内容诊断：查询/响应事务 ID、QR、RCODE、长度、前 16 字节——
+		// 判定手机"重试"到底是响应未达（方向丢）还是内容无效（ID/格式）。
+		var qid, rid uint16
+		if len(q) >= 2 {
+			qid = binary.BigEndian.Uint16(q[0:2])
+		}
+		rcode := uint16(0)
+		qr := 0
+		if len(resp) >= 12 {
+			rid = binary.BigEndian.Uint16(resp[0:2])
+			fl := binary.BigEndian.Uint16(resp[2:4])
+			qr = int((fl >> 15) & 1)
+			rcode = fl & 0xF
+		}
+		hexLen := len(resp)
+		if hexLen > 16 {
+			hexLen = 16
+		}
+		m.logger.Printf("[probe][DNS诊断] name=%s client=%s source=%s queryID=%d respID=%d QR=%d RCODE=%d len=%d hex=%x",
+			name, raddr.IP, source, qid, rid, qr, rcode, len(resp), resp[:hexLen])
 		if _, err := conn.WriteToUDP(resp, raddr); err != nil {
 			m.logger.Printf("[deviceforge] windows dns reply: %v", err)
 		}

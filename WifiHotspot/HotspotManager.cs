@@ -1546,7 +1546,24 @@ namespace WifiHotspot
                         try { tunActive = ProxyConfigManager.Load().TunEnabled; } catch { }
                         if (!string.IsNullOrEmpty(hotspotIp) && _forwardUpstreamDns != null && _forwardUpstreamDns.Length > 0)
                         {
-                            if (!_dnsForwarder.Matches(hotspotIp, _forwardUpstreamDns))
+                            if (tunActive)
+                            {
+                                // TUN 模式：手机 DNS 由 hotspot-proxy 内嵌服务（0.0.0.0:53
+                                // 真实监听）应答，回包走 Windows 栈一定达手机。内置转发器绑
+                                // 192.168.137.1:53 会抢占（特定 IP 优先于 0.0.0.0），导致 Go
+                                // 收不到手机查询（双响应者混乱、手机卡 DNS 重试）。停掉内置
+                                // 转发器，让 Go 独占 53。
+                                if (_dnsForwarder.IsRunning)
+                                {
+                                    _dnsForwarder.Stop();
+                                    fwdMsg = "TUN 模式：已停止内置 DNS 转发器（避免抢占 53），DNS 由 hotspot-proxy 应答";
+                                }
+                                else
+                                {
+                                    fwdMsg = "TUN 模式：DNS 由 hotspot-proxy 应答（0.0.0.0:53），内置转发器未启用";
+                                }
+                            }
+                            else if (!_dnsForwarder.Matches(hotspotIp, _forwardUpstreamDns))
                             {
                                 _dnsForwarder.Start(hotspotIp, _forwardUpstreamDns);
                                 if (_dnsForwarder.IsRunning)
