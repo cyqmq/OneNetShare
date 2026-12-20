@@ -302,6 +302,13 @@ pktmon 抓包（20:35 / 21:38）证据链：
 - **修复（`963ce7e`）**：新增 `startCaptivePortal` 在**热点网关 IP:80** 监听（`hotspotGatewayIP` 从子网算 `.1`），对任意请求返回 **HTTP 204 No Content**——Android 连通性检测通过 → 手机进入"可用"态 → 走公网 TCP（dst 公网 → 捕获 → 用户态栈 → dial 校园网）。仅监听网关 IP，不影响代理自身 :18080 与其它 :80 服务。
 - **待实机验证**：① 日志见 `captive portal 已监听 192.168.137.1:80`；② `conns>0 dial_ok>0 down_bytes>0`、`dial <公网IP>`；③ 若手机仍 `conns=0` 且继续 `gateway:80`，则 DNS 响应注入虽计数但未达手机（Outbound 注入被拦/未路由出热点口），需查注入 ifIdx 或改用 Windows 栈 DNS 监听。
 
+**第五根因（续，实锤 2026-12-20 20:14 probe.log）——`963ce7e` 的网关:80 真实监听绑定失败（WSAEADDRNOTAVAIL）**：
+
+- **现象**：`captive portal 已监听 192.168.137.1:80` 后紧跟 `captive portal 监听 192.168.137.1:80 失败: bind: The requested address is not valid in its context.`；手机仍 `[probe][TTL监控] src=192.168.137.169 dst=192.168.137.1:80` 每 ~3s、`conns=0`。
+- **根因**：热点网关 IP（`192.168.137.1`）在 Wi-Fi Direct 虚拟适配器上 **Windows 不认为是可绑定本地地址**（与 `findHotspotInterface` 用 Go `net.Interfaces()` 枚举不到它同源）→ `Listen("tcp", "192.168.137.1:80")` 报 `WSAEADDRNOTAVAIL` → 204 监听根本没起来 → 手机仍收 RST。**这也提示 DNS 注入包 `src=192.168.137.1` 可能同样被 OS 丢弃**（注入计数非交付证明）。
+- **修复（`930916d`）**：改为**在用户态栈内处理网关:80**——过滤器新增 `dst=网关 and tcp and (tcp.DstPort == 80)`，`tun.Device.SetGateway` 记网关 IP，`handleSYN` 识别 `isCaptiveTarget` 后不 dial 上游、设 `connection.captive`，`handlePacket` 收到手机 HTTP 请求时 `sendCaptiveResponse` **本地回 HTTP 204 No Content + FIN**（`sendPacket` 注入 Outbound 出热点口）。`startCaptivePortal` 回退绑定 `0.0.0.0:80` 作兜底（若过滤器未拦截且 OS 投递通配监听）。
+- **待实机验证**：① 日志见 `[tun] captive 探测 <手机IP>:<port> -> 网关:80 本地回 204`、`[tun] captive <手机IP>:<port> 回 204 (27 字节)`；② `conns>0 dial_ok>0 down_bytes>0`、`dial <公网IP>`（手机过检测后走公网 TCP）；③ 若仍 `conns=0` 且继续 `gateway:80`，说明**注入包（SYN-ACK/204）未达手机**（Outbound 注入被拦/未路由出热点口），需查注入 ifIdx/路由或改 DNS 走 Windows 栈真实监听；④ 若 `已注入` 不涨，说明捕获（拦截）未喂到用户态栈，查过滤器/喂包。
+
 ## 附录 A：代码审查发现（2026-12-16）
 
 ### 已修复
