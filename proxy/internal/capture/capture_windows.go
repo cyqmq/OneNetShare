@@ -122,11 +122,11 @@ func closeHandle(h syscall.Handle) {
 //     （192.168.137.1），手机 DNS 查询目标是网关 192.168.137.1:53，若按 dst 在
 //     子网内排除，则手机 DNS 永不进用户态栈 → 解析失败 → 手机只发本地广播、不
 //     发 TCP。
-//   - dst=网关 的 TCP（如 Android 网络验证探测 网关:80、代理 :18080）**不捕获**：
-//     发往网关本机的流量应由本机服务响应（代理 :18080）或由 Windows 回 RST
-//     （无监听端口），**不应 dial 上游公网**——否则用户态栈 handleSYN 用物理网卡
-//     源去 dial 192.168.137.1:80，从校园网路由不到热点网关，i/o timeout，手机
-//     卡在 captive portal 检测、永远不走公网 TCP。
+//   - dst=网关 的 TCP:80 必须捕获（Android 网络验证探测 网关:80）：用户态栈
+//     isCaptiveTarget 识别后**本地回 HTTP 204**，不 dial 上游（从校园网路由不到
+//     热点网关，i/o timeout）。热点网关 IP 在 Wi-Fi Direct 虚拟适配器上 Windows
+//     可能不认为是可绑定本地地址（bind WSAEADDRNOTAVAIL），无法真实监听，只能
+//     在用户态栈回包。代理 :18080 等其它网关 TCP 不捕获，走 Windows 栈本机响应。
 //   - src=网关 排除，避免捕获 PC 自己从热点接口发出的包（响应/上游）。
 func phoneFilter(subnet string, gateway net.IP) string {
 	_, ipNet, err := net.ParseCIDR(subnet)
@@ -157,9 +157,11 @@ func phoneFilter(subnet string, gateway net.IP) string {
 		srcCond += " and (ip.SrcAddr != " + gwStr + ")"
 	}
 	// dst 不在子网（去公网，TCP/UDP 都捕获）或 dst=网关的 UDP:53（DNS）
+	// 或 dst=网关的 TCP:80（Android captive portal 探测，用户态栈本地回 204）。
 	dstCond := "(ip.DstAddr < " + netStr + ") or (ip.DstAddr > " + bcastStr + ")"
 	if gwStr != "" {
 		dstCond += " or ((ip.DstAddr == " + gwStr + ") and udp and (udp.DstPort == 53))"
+		dstCond += " or ((ip.DstAddr == " + gwStr + ") and tcp and (tcp.DstPort == 80))"
 	}
 
 	return "((" + srcCond +
@@ -220,6 +222,10 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 	}
 	filter := phoneFilter(subnet, gwIP)
 	logger.Printf("capture: WinDivert 过滤=%s 热点接口索引=%d 网关=%v", filter, ifIdx, gwIP)
+
+	// 用户态栈需要知道网关 IP：发往网关:80 的 TCP（Android captive 探测）
+	// 在本地回 204，不 dial 上游。
+	device.SetGateway(gwIP)
 
 	h, err := open(filter)
 	if err != nil {

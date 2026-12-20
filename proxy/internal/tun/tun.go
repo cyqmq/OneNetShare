@@ -59,6 +59,7 @@ type connection struct {
 	ack          uint32
 	downSegs     []downSeg // 未确认的下行段（服务器→手机），供重传
 	downSent     time.Time // 最后下行发送时间，重传判断
+	captive      bool      // 发往网关 :80 的本地 captive 连接（回 204，不 dial 上游）
 	stateMu      sync.Mutex
 	connMu       sync.Mutex // 串行化同一连接下游→上游包处理
 	upstream     net.Conn
@@ -75,6 +76,7 @@ type UDPHandler func(srcIP net.IP, srcPort uint16, dstIP net.IP, dstPort uint16,
 type Device struct {
 	iface          packetAdapter
 	tunIP          net.IP
+	gatewayIP      net.IP
 	logger         *log.Logger
 	conns          sync.Map
 	recentOutbound sync.Map
@@ -123,6 +125,19 @@ func New(tunName string, tunIP string, logger *log.Logger) (*Device, error) {
 func (d *Device) Name() string { return d.iface.Name() }
 
 func (d *Device) LocalIP() net.IP { return d.tunIP }
+
+// SetGateway 设置热点网关 IP（手机流量发往的目标，如 192.168.137.1）。
+// 用户态栈对发往网关 :80 的 TCP（Android captive portal 探测）在本地回
+// HTTP 204，而非 dial 上游（从校园网路由不到热点网关，会超时）。
+func (d *Device) SetGateway(ip net.IP) {
+	if v4 := ip.To4(); v4 != nil {
+		d.gatewayIP = v4
+	}
+}
+
+func (d *Device) isCaptiveTarget(dstIP net.IP, dstPort uint16) bool {
+	return d.gatewayIP != nil && dstIP.Equal(d.gatewayIP) && dstPort == 80
+}
 
 func (d *Device) SetUDPHandler(h UDPHandler) { d.udpHandler = h }
 
@@ -429,6 +444,11 @@ func (d *Device) handlePacket(pkt []byte) {
 	}
 
 	if len(payload) > 0 {
+		// 本地 captive 连接（手机→网关:80）：回 HTTP 204 + FIN，让连通性检测通过。
+		if c.captive {
+			d.sendCaptiveResponse(c)
+			return
+		}
 		if c.upstream == nil {
 			return
 		}
@@ -510,6 +530,17 @@ func (d *Device) handleSYN(key string, srcIP net.IP, srcPort uint16, dstIP net.I
 
 	d.sendPacket(dstIP, dstPort, srcIP, srcPort, c.seq, c.ack, synFlag|ackFlag, nil)
 
+	// 发往网关 :80 的 TCP = Android captive portal / 连通性探测。
+	// 本机应回 HTTP 204 让其通过，而不是用物理网卡源去 dial 上游（从校园网
+	// 路由不到热点网关，i/o timeout，手机永远卡在检测）。注意：热点网关 IP
+	// 在 Wi-Fi Direct 虚拟适配器上 Windows 可能不认为是可绑定本地地址，
+	// 无法用真实监听，必须在用户态栈本地回包。
+	if d.isCaptiveTarget(dstIP, dstPort) {
+		c.captive = true
+		d.logger.Printf("[tun] captive 探测 %s:%d -> 网关:80 本地回 204", srcIP, srcPort)
+		return
+	}
+
 	dst := net.JoinHostPort(dstIP.String(), fmt.Sprintf("%d", dstPort))
 	upstream, err := netutil.DialTimeout("tcp", dst, 10*time.Second)
 	if err != nil {
@@ -529,6 +560,22 @@ func (d *Device) handleSYN(key string, srcIP net.IP, srcPort uint16, dstIP net.I
 }
 
 var globalISN uint32 = 0x1a2b3c4d
+
+// sendCaptiveResponse 对发往网关:80 的本地连接回 HTTP 204 No Content + FIN，
+// 让 Android captive portal / 连通性检测判定网络可用，手机才会走公网 TCP。
+func (d *Device) sendCaptiveResponse(c *connection) {
+	resp := []byte("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+	c.stateMu.Lock()
+	seq := c.seq
+	ack := c.ack
+	c.seq += uint32(len(resp))
+	c.stateMu.Unlock()
+	d.logger.Printf("[tun] captive %s:%d 回 204 (%d 字节)", c.clientIP, c.clientPort, len(resp))
+	if err := d.sendPacket(c.dstIP, c.dstPort, c.clientIP, c.clientPort, seq, ack, pshFlag|ackFlag, resp); err != nil {
+		d.logger.Printf("[tun] captive 回 204: %v", err)
+	}
+	d.closeConnection(c, c.key)
+}
 
 func (d *Device) pumpUpstream(c *connection) {
 	defer d.wg.Done()

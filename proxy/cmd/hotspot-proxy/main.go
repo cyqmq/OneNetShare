@@ -59,15 +59,13 @@ func hotspotGatewayIP(subnet string) string {
 	return gw.String()
 }
 
-// startCaptivePortal 在热点网关 IP:80 监听，对任意请求返回 HTTP 204 No Content，
-// 让 Android 的 captive portal / 连通性检测通过。否则手机连 192.168.137.1:80
-// 收 RST（无监听）→ Android 判定"无网络"→ 手机永远不走公网 TCP。
-// 仅监听网关 IP，不影响代理自身 :18080 与其它 :80 服务。
+// startCaptivePortal 监听 :80 返回 HTTP 204 No Content，让 Android 的 captive
+// portal / 连通性检测通过。热点网关 IP 在 Wi-Fi Direct 虚拟适配器上 Windows
+// 可能不认为是可绑定本地地址（bind 报 WSAEADDRNOTAVAIL），故回退 0.0.0.0:80。
+// 主要路径是用户态栈对网关:80 本地回 204（见 tun.isCaptiveTarget）；此处是
+// 兜底监听（若过滤器未捕获到网关:80 且 OS 把包投递给通配监听）。
 func startCaptivePortal(gatewayIP string, logger *log.Logger) {
-	if gatewayIP == "" {
-		return
-	}
-	addr := net.JoinHostPort(gatewayIP, "80")
+	addr := net.JoinHostPort("0.0.0.0", "80")
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
@@ -78,7 +76,7 @@ func startCaptivePortal(gatewayIP string, logger *log.Logger) {
 			logger.Printf("captive portal 监听 %s 失败: %v", addr, err)
 		}
 	}()
-	logger.Printf("captive portal 已监听 %s（任意请求返回 204）", addr)
+	logger.Printf("captive portal 已监听 %s（任意请求返回 204，网关 %s 由用户态栈处理）", addr, gatewayIP)
 }
 
 func main() {
