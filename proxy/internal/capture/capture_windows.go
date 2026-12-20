@@ -16,6 +16,7 @@
 package capture
 
 import (
+	"fmt"
 	"log"
 	"net"
 	"sync"
@@ -71,7 +72,7 @@ func open(filter string) (syscall.Handle, error) {
 	return syscall.Handle(r), nil
 }
 
-func recv(h syscall.Handle, buf []byte) (int, error) {
+func recv(h syscall.Handle, buf []byte) (int, uint32, error) {
 	var addr windivertAddress
 	var recvLen uint32
 	r, _, callErr := procRecv.Call(
@@ -82,9 +83,9 @@ func recv(h syscall.Handle, buf []byte) (int, error) {
 		uintptr(unsafe.Pointer(&addr)),
 	)
 	if r == 0 {
-		return 0, callErr
+		return 0, 0, callErr
 	}
-	return int(recvLen), nil
+	return int(recvLen), addr.IfIdx, nil
 }
 
 // send 把响应包作为 outbound 注入热点接口。Outbound=1 时 OS 把它当作本地发送，
@@ -163,31 +164,44 @@ func phoneFilter(subnet string, gateway net.IP) string {
 
 // findHotspotInterface 返回拥有 subnet 内 IP 的接口索引（热点接口）和该接口
 // 在子网内的 IP（即热点网关，手机流量发往的目标）。
+//
+// 已知问题：Windows 上 Go 的 net.Interfaces()+Addrs() 对「移动热点 / Wi-Fi
+// Direct 虚拟适配器」有时枚举不到其 IPv4（诊断 ipconfig 能看到 192.168.137.1，
+// 但 API 返回空），导致返回 (0, nil) → 网关未知 → 过滤器退化、手机 DNS 不进栈。
+// 因此若枚举失败，回退网关 = 子网网络地址 + 1（Windows 热点默认 .1），ifIdx=0
+// （由 Start 的 recv 循环从实际捕获包学习真实接口索引后自愈）。
 func findHotspotInterface(subnet string) (uint32, net.IP) {
 	_, ipNet, err := net.ParseCIDR(subnet)
 	if err != nil {
 		return 0, nil
 	}
 	ifaces, err := net.Interfaces()
-	if err != nil {
-		return 0, nil
-	}
-	for _, iface := range ifaces {
-		addrs, err := iface.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, a := range addrs {
-			ipnet, ok := a.(*net.IPNet)
-			if !ok {
+	if err == nil {
+		for _, iface := range ifaces {
+			addrs, err := iface.Addrs()
+			if err != nil {
 				continue
 			}
-			if ipnet.IP.To4() != nil && ipNet.Contains(ipnet.IP) {
-				return uint32(iface.Index), ipnet.IP.To4()
+			for _, a := range addrs {
+				ipnet, ok := a.(*net.IPNet)
+				if !ok {
+					continue
+				}
+				if ipnet.IP.To4() != nil && ipNet.Contains(ipnet.IP) {
+					return uint32(iface.Index), ipnet.IP.To4()
+				}
 			}
 		}
 	}
-	return 0, nil
+	// 回退：网络地址 + 1（热点网关通常是 .1）
+	ip := ipNet.IP.To4()
+	if ip == nil || len(ipNet.Mask) != 4 {
+		return 0, nil
+	}
+	gw := make(net.IP, 4)
+	copy(gw, ip)
+	gw[3]++
+	return 0, gw
 }
 
 // Start 启动 WinDivert 捕获，把手机数据包喂给 device.Feed，并把设备 egress
@@ -195,6 +209,9 @@ func findHotspotInterface(subnet string) (uint32, net.IP) {
 // 返回 stop 函数（先 ShutdownRecv 唤醒阻塞的 Recv，再 Close）。
 func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error) {
 	ifIdx, gwIP := findHotspotInterface(subnet)
+	if gwIP == nil {
+		return nil, fmt.Errorf("无法确定热点网关 IP（子网 %s 无接口或无效）", subnet)
+	}
 	filter := phoneFilter(subnet, gwIP)
 	logger.Printf("capture: WinDivert 过滤=%s 热点接口索引=%d 网关=%v", filter, ifIdx, gwIP)
 
@@ -205,10 +222,14 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 	logger.Printf("capture: WinDivert 已打开，捕获手机流量 %s 喂给用户态栈", subnet)
 
 	var captured, injected atomic.Int64
+	// 热点接口索引：初始为枚举值（可能 0），一旦 recv 捕获到手机包就用真实 IfIdx
+	// 自愈（Go 有时枚举不到热点接口 IP，但 WinDivert 会填正确的 IfIdx）。
+	var currentIfIdx atomic.Uint32
+	currentIfIdx.Store(ifIdx)
 
 	// 响应注入：WinDivertSend(Outbound=1) 路由出热点口。
 	device.SetEgress(func(pkt []byte) error {
-		err := send(h, pkt, ifIdx)
+		err := send(h, pkt, currentIfIdx.Load())
 		if err == nil {
 			injected.Add(1)
 		}
@@ -227,7 +248,7 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 				return
 			default:
 			}
-			n, err := recv(h, buf)
+			n, idx, err := recv(h, buf)
 			if err != nil {
 				// 句柄被 Shutdown/Close 时退出；其它错误记日志后继续。
 				select {
@@ -237,6 +258,9 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 				}
 				logger.Printf("capture: recv: %v", err)
 				continue
+			}
+			if idx != 0 {
+				currentIfIdx.Store(idx)
 			}
 			if n <= 20 {
 				continue
