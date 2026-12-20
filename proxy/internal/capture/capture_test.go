@@ -3,12 +3,13 @@
 package capture
 
 import (
+	"net"
 	"testing"
 	"unsafe"
 )
 
 func TestPhoneFilter(t *testing.T) {
-	f := phoneFilter("192.168.137.0/24")
+	f := phoneFilter("192.168.137.0/24", net.ParseIP("192.168.137.1"))
 	t.Logf("filter = %s", f)
 	// 括号平衡
 	open, close := 0, 0
@@ -26,7 +27,7 @@ func TestPhoneFilter(t *testing.T) {
 		t.Fatalf("无效子网返回 false")
 	}
 	// 应包含关键条件
-	for _, want := range []string{"ip.SrcAddr >= 192.168.137.0", "ip.SrcAddr <= 192.168.137.255", "ip.DstAddr != 255.255.255.255", "udp.DstPort != 67", "udp.DstPort != 68", "tcp or"} {
+	for _, want := range []string{"ip.SrcAddr >= 192.168.137.0", "ip.SrcAddr <= 192.168.137.255", "ip.DstAddr != 255.255.255.255", "udp.DstPort != 67", "udp.DstPort != 68", "tcp or", "ip.DstAddr == 192.168.137.1", "ip.SrcAddr != 192.168.137.1"} {
 		if !contains(f, want) {
 			t.Fatalf("过滤缺少 %q\n%s", want, f)
 		}
@@ -45,8 +46,8 @@ func contains(s, sub string) bool {
 
 func TestFindHotspotInterface(t *testing.T) {
 	// 本机可能没有热点接口，返回 0 即可（不报错）。
-	idx := findHotspotInterface("192.168.137.0/24")
-	t.Logf("hotspot ifIdx = %d", idx)
+	idx, gw := findHotspotInterface("192.168.137.0/24")
+	t.Logf("hotspot ifIdx = %d gw = %v", idx, gw)
 }
 
 func TestAddressSize(t *testing.T) {

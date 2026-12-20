@@ -112,9 +112,16 @@ func closeHandle(h syscall.Handle) {
 }
 
 // phoneFilter 生成捕获手机上行流量的 WinDivert 过滤器。
-// subnet 形如 192.168.137.0/24。捕获 src 在子网、dst 不在子网（去公网）的
-// TCP/UDP；排除 DHCP（67/68）与受限广播 255.255.255.255（热点本地协议）。
-func phoneFilter(subnet string) string {
+// subnet 形如 192.168.137.0/24。捕获 src 在子网、dst 不在子网（去公网）或
+// dst=网关（热点接口 IP）的 TCP/UDP；排除 DHCP（67/68）与受限广播
+// 255.255.255.255（热点本地协议）。
+//
+// 关键：dst=网关 必须捕获。Windows 热点 DHCP 默认给客户端的 DNS=网关 IP
+// （192.168.137.1），手机 DNS 查询目标是网关 192.168.137.1:53，若按 dst 在
+// 子网内排除，则手机 DNS 永不进用户态栈 → 解析失败 → 手机只发本地广播、不发
+// TCP。同理手机发往网关的代理（:18080）也要捕获。src=网关 排除，避免捕获
+// PC 自己从热点接口发出的包（响应/上游）造成干扰或自环。
+func phoneFilter(subnet string, gateway net.IP) string {
 	_, ipNet, err := net.ParseCIDR(subnet)
 	if err != nil {
 		return "false"
@@ -131,23 +138,39 @@ func phoneFilter(subnet string) string {
 		bcast[i] = ip[i] | ^mask[i]
 	}
 	bcastStr := bcast.String()
-	return "((" +
-		"(ip.SrcAddr >= " + netStr + ") and (ip.SrcAddr <= " + bcastStr + ")" +
-		") and ((" +
-		"(ip.DstAddr < " + netStr + ") or (ip.DstAddr > " + bcastStr + ")" +
+
+	gwStr := ""
+	if gw := gateway.To4(); gw != nil {
+		gwStr = gw.String()
+	}
+
+	// src 在子网内且 != 网关（排除 PC 从热点接口发包）
+	srcCond := "(ip.SrcAddr >= " + netStr + ") and (ip.SrcAddr <= " + bcastStr + ")"
+	if gwStr != "" {
+		srcCond += " and (ip.SrcAddr != " + gwStr + ")"
+	}
+	// dst 不在子网（去公网）或 dst=网关（手机 DNS/代理发往网关）
+	dstCond := "(ip.DstAddr < " + netStr + ") or (ip.DstAddr > " + bcastStr + ")"
+	if gwStr != "" {
+		dstCond += " or (ip.DstAddr == " + gwStr + ")"
+	}
+
+	return "((" + srcCond +
+		") and ((" + dstCond +
 		") and (ip.DstAddr != 255.255.255.255))" +
 		" and (tcp or (udp and (udp.DstPort != 67) and (udp.DstPort != 68))))"
 }
 
-// findHotspotInterface 返回拥有 subnet 内 IP 的接口索引（热点接口）。
-func findHotspotInterface(subnet string) uint32 {
+// findHotspotInterface 返回拥有 subnet 内 IP 的接口索引（热点接口）和该接口
+// 在子网内的 IP（即热点网关，手机流量发往的目标）。
+func findHotspotInterface(subnet string) (uint32, net.IP) {
 	_, ipNet, err := net.ParseCIDR(subnet)
 	if err != nil {
-		return 0
+		return 0, nil
 	}
 	ifaces, err := net.Interfaces()
 	if err != nil {
-		return 0
+		return 0, nil
 	}
 	for _, iface := range ifaces {
 		addrs, err := iface.Addrs()
@@ -160,20 +183,20 @@ func findHotspotInterface(subnet string) uint32 {
 				continue
 			}
 			if ipnet.IP.To4() != nil && ipNet.Contains(ipnet.IP) {
-				return uint32(iface.Index)
+				return uint32(iface.Index), ipnet.IP.To4()
 			}
 		}
 	}
-	return 0
+	return 0, nil
 }
 
 // Start 启动 WinDivert 捕获，把手机数据包喂给 device.Feed，并把设备 egress
 // 设为 WinDivert 注入（响应直接回手机，绕开 TUN）。
 // 返回 stop 函数（先 ShutdownRecv 唤醒阻塞的 Recv，再 Close）。
 func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error) {
-	filter := phoneFilter(subnet)
-	ifIdx := findHotspotInterface(subnet)
-	logger.Printf("capture: WinDivert 过滤=%s 热点接口索引=%d", filter, ifIdx)
+	ifIdx, gwIP := findHotspotInterface(subnet)
+	filter := phoneFilter(subnet, gwIP)
+	logger.Printf("capture: WinDivert 过滤=%s 热点接口索引=%d 网关=%v", filter, ifIdx, gwIP)
 
 	h, err := open(filter)
 	if err != nil {

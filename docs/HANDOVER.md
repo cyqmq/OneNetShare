@@ -269,10 +269,18 @@ pktmon 抓包（20:35 / 21:38）证据链：
 5. 手机配置不变：全 TUN = 代理「无」+ DNS 公网（如 `223.5.5.5`）。
 
 **WinDivert 要点**（`internal/capture/capture_windows.go`）：
-- 过滤器（已验证 `WinDivertHelperCompileFilter`）：`((ip.SrcAddr >= 192.168.137.0) and (ip.SrcAddr <= 192.168.137.255)) and ((ip.DstAddr < 192.168.137.0) or (ip.DstAddr > 192.168.137.255)) and (ip.DstAddr != 255.255.255.255) and (tcp or (udp and (udp.DstPort != 67) and (udp.DstPort != 68)))`——捕获手机上行 TCP/UDP，排除 DHCP(67/68) 与受限广播。
+- 过滤器（已验证 `WinDivertHelperCompileFilter`）：`((ip.SrcAddr >= 192.168.137.0) and (ip.SrcAddr <= 192.168.137.255) and (ip.SrcAddr != 192.168.137.1)) and (((ip.DstAddr < 192.168.137.0) or (ip.DstAddr > 192.168.137.255) or (ip.DstAddr == 192.168.137.1)) and (ip.DstAddr != 255.255.255.255)) and (tcp or (udp and (udp.DstPort != 67) and (udp.DstPort != 68)))`——捕获手机上行 TCP/UDP（dst 公网 **或 dst=热点网关**），排除 DHCP(67/68)、受限广播与 `src=网关`（防捕获 PC 自己从热点接口发包）。
 - `WINDIVERT_ADDRESS` 在 x64 是 **80 字节**（16 头 + 64 联合体），结构体过小会写越界（此前误用 24 字节）。
 - 注入用 `Outbound=1`（位域 bit 17），`Layer=NETWORK`、`Event=NETWORK_PACKET`；x86 下地址布局相同（80 字节）。
-- **待实机验证**：WinDivert 是否在热点口看到 NAT 前的包（src=192.168.137.x）以及 Outbound 注入能否真正到达手机（若手机无响应，可试 `Outbound=0` 或改用 TUN 写并确保 IP 转发）。
+
+**第二根因（实锤，2026-12-20 probe.log）——手机 DNS 目标=网关被过滤器排除**：
+
+- **现象**：`capture: 已捕获 221 包，已注入 0 包`、`[tun][stats] conns=0 dial_ok=0 dial_err=0`、DNS 监控 `手机查询=0 返回手机=0`；捕获的 221 包**全是 UDP 137/27036（NetBIOS/UPnP 广播类），无 DNS(53)、无 TCP**。
+- **根因**：Windows 移动热点 ICS 的 DHCP 默认给手机分配 **DNS=网关 IP `192.168.137.1`**（不是公网 DNS）。手机 DNS 查询目标是 `192.168.137.1:53`。但上述过滤器原版用 `(ip.DstAddr < 192.168.137.0) or (ip.DstAddr > 192.168.137.255)` 只捕获「dst 不在热点子网」的包——`dst=192.168.137.1` 在子网内 → **手机 DNS 查询被过滤器排除，永不进用户态栈** → DNS 转发器（监听 `192.168.137.1:53`）收不到 → 手机解析失败 → Android 判定无网络 → 只发本地广播（137/27036）不发 TCP → **手机用不了，PC 没问题**。
+- **修复**：过滤器改为允许 `dst == 192.168.137.1`（热点网关，从接口 IP 动态取），手机发往网关的 DNS(53)/代理(:18080)/TCP 全部捕获喂用户态栈；同时排除 `src == 192.168.137.1`，避免捕获 PC 自己从热点接口发出的包（响应/上游）造成干扰或自环。`findHotspotInterface` 改为返回 `(ifIdx, 网关IP)`。
+- **假设**：手机 DNS 确为热点网关 `192.168.137.1`（Windows 热点 DHCP 默认）。若用户手机手动设了公网 DNS（如 `223.5.5.5`），查询 dst 在子网外、原过滤器本应捕获到 53 端口——但日志 `手机查询=0` 且无 53 捕获，证明手机实际用的是网关 DNS（DHCP 覆盖了手动设置）。
+
+- **待实机验证**：① 修复后 `capture: 已捕获` 应出现 **DNS(53) 与 TCP**，`手机查询>0`、`conns>0`、`已注入>0`；② 若仍 `手机查询=0`，则手机 DNS 非网关（需在手机确认 DNS 或改热点 DHCP）；③ 若 `已注入>0` 但手机仍无数据，则 Outbound 注入被拦，可试 `Outbound=0` 或改用 TUN 写并确保 IP 转发。
 
 ## 附录 A：代码审查发现（2026-12-16）
 
