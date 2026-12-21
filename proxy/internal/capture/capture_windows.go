@@ -9,10 +9,11 @@
 // 不强制出接口路由，无法绕开。因此改为：停用 TUN 默认路由，手机流量在热点口
 // 用 WinDivert 捕获喂进用户态栈；上游 dial 走物理网卡默认路由，不再自环。
 //
-// 响应路径：用户态栈生成的响应包（dst=手机 192.168.137.x）通过 SetEgress 注入
-// 的 WindivertSend(Outbound=1) 发回。Outbound=1 时 WinDivert 把包当作本地发送，
-// OS 按目标地址路由出热点接口（192.168.137.0/24 on-link），直接到手机，不依赖
-// TUN→热点转发（那需要 IP 转发且可能被 ICS NAT 丢弃）。
+// 响应路径：用户态栈生成的响应包（dst=手机 192.168.137.x）经 SetEgress →
+// sendInjected 在 **FORWARD 层注入（Outbound=1，IfIdx=热点口）**：直接注入转发
+// 路径出热点口到手机。Captun 铁证：FORWARD 层 IfIdx 是 "way out"（WAN），不能
+// 从 FORWARD 捕获包学热点口，必须用枚举；Outbound 位（bit 17）必须置 1。FORWARD
+// 注入被 Windows 拒时回退 NETWORK 层（Outbound=1，本地发送出 IfIdx）。
 package capture
 
 import (
@@ -30,20 +31,22 @@ import (
 )
 
 var (
-	winDivertDLL = syscall.NewLazyDLL("WinDivert.dll")
-	procOpen     = winDivertDLL.NewProc("WinDivertOpen")
-	procRecv     = winDivertDLL.NewProc("WinDivertRecv")
-	procSend     = winDivertDLL.NewProc("WinDivertSend")
-	procClose    = winDivertDLL.NewProc("WinDivertClose")
-	procShutdown = winDivertDLL.NewProc("WinDivertShutdown")
+	winDivertDLL      = syscall.NewLazyDLL("WinDivert.dll")
+	procOpen          = winDivertDLL.NewProc("WinDivertOpen")
+	procRecv          = winDivertDLL.NewProc("WinDivertRecv")
+	procSend          = winDivertDLL.NewProc("WinDivertSend")
+	procClose         = winDivertDLL.NewProc("WinDivertClose")
+	procShutdown      = winDivertDLL.NewProc("WinDivertShutdown")
+	procCalcChecksums = winDivertDLL.NewProc("WinDivertHelperCalcChecksums")
 )
 
 const (
-	layerNetwork       = 0     // WINDIVERT_LAYER_NETWORK（本机流量）
-	layerNetworkForward = 1    // WINDIVERT_LAYER_NETWORK_FORWARD（转发流量）
-	eventNetworkPacket = 0     // WINDIVERT_EVENT_NETWORK_PACKET
-	shutdownRecv       = 0x1   // WINDIVERT_SHUTDOWN_RECV
-	addrFlagOutbound   = 1 << 17 // WINDIVERT_ADDRESS 位域：Outbound 位于 bit 17
+	layerNetwork        = 0     // WINDIVERT_LAYER_NETWORK（本机流量）
+	layerNetworkForward = 1     // WINDIVERT_LAYER_NETWORK_FORWARD（转发流量）
+	eventNetworkPacket  = 0     // WINDIVERT_EVENT_NETWORK_PACKET
+	shutdownRecv        = 0x1   // WINDIVERT_SHUTDOWN_RECV
+	addrFlagOutbound    = 1 << 17 // WINDIVERT_ADDRESS 位域：Outbound 位于 bit 17
+	flagSendOnly        = 0x0008 // WINDIVERT_FLAG_SEND_ONLY：句柄只注入不抓包
 )
 
 // windivertAddress 对应 WINDIVERT_ADDRESS（x64 布局，80 字节）。
@@ -65,12 +68,19 @@ type windivertAddress struct {
 // layer=NETWORK_FORWARD 时抓转发流量（手机公网单播，pre-NAT 原始 src）；
 // layer=NETWORK 时抓本机流量（用于注入回包）。
 func open(filter string, layer uint32) (syscall.Handle, error) {
+	return openFlags(filter, layer, 0)
+}
+
+// openFlags 在指定层按 flags 打开 WinDivert 句柄。flagSendOnly=0x8 时句柄只注入
+// 不抓包（Captun 铁证：注入必须用独立 SEND-ONLY 句柄，filter 用 "false" 不匹配
+// 任何抓包，避免注入包被自身句柄再抓）。
+func openFlags(filter string, layer uint32, flags uint32) (syscall.Handle, error) {
 	f := append([]byte(filter), 0) // null-terminated
 	r, _, callErr := procOpen.Call(
 		uintptr(unsafe.Pointer(&f[0])),
 		uintptr(layer),
 		0, // priority
-		0, // flags：0=捕获+注入（不 reinject 即拦截，阻止 OS 转发/ICS 双处理）
+		uintptr(flags),
 	)
 	if r == 0 {
 		return 0, callErr
@@ -94,15 +104,26 @@ func recv(h syscall.Handle, buf []byte) (int, uint32, error) {
 	return int(recvLen), addr.IfIdx, nil
 }
 
-// sendForward 把响应包作为 **FORWARD 层转发包** 注入：src=公网IP、dst=手机，
-// 走转发路径出热点口直接到手机。不依赖 TUN 写回（虚拟接口转发不可靠，v3/v4
-// 实测 down_bytes=0）也不依赖 IP 转发开关（WinDivert FORWARD 注入直接注入
-// 转发层）。回包 src=公网不在过滤子网内（filter 是 src∈192.168.137.0/24），
-// 不会被本 FORWARD 抓包句柄再抓。Outbound=0 → 入站（WAN→LAN）方向。
-func sendForward(h syscall.Handle, pkt []byte, ifIdx uint32) error {
+// sendInjected 把响应包经 `layer` 层注入，**Outbound=1**（从 IfIdx 接口发出），
+// src=公网IP、dst=手机，走转发路径出热点口直接到手机。
+//
+// Captun 铁证（对照）：FORWARD 层注入用 Address::outbound = Outbound=1 + IfIdx=
+// 热点口。v5 实测 Outbound=0 不达（且 IfIdx 被 FORWARD 捕获覆盖成 WAN，回包发
+// 去公网）。注入前必须 WinDivertHelperCalcChecksums 修校验和（WinDivert 不会
+// 自动算），并标记 addr 位让驱动不重复算。
+//
+// 回包 src=公网不在过滤子网（filter src∈192.168.137.0/24），不会被抓包句柄再抓。
+func sendInjected(h syscall.Handle, pkt []byte, layer uint32, ifIdx uint32) error {
 	var addr windivertAddress
-	addr.Flags = uint32(layerNetworkForward) | (uint32(eventNetworkPacket) << 8) // Outbound=0 → WAN→LAN
-	addr.IfIdx = ifIdx // 出接口 = 热点口（手机所在）
+	addr.Flags = layer | addrFlagOutbound // Outbound=1：从 IfIdx 接口发出
+	addr.IfIdx = ifIdx                    // 出接口 = 热点口（手机所在）
+	// 注入前修 IP/TCP/UDP 校验和并标记 addr 位（WinDivert 发送时不再重复计算）。
+	procCalcChecksums.Call(
+		uintptr(unsafe.Pointer(&pkt[0])),
+		uintptr(len(pkt)),
+		uintptr(unsafe.Pointer(&addr)),
+		0,
+	)
 	var sentLen uint32
 	r, _, callErr := procSend.Call(
 		uintptr(h),
@@ -246,30 +267,58 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 	}
 	logger.Printf("capture: WinDivert FORWARD 抓包已打开（手机流量喂用户态栈）")
 
+	// 注入句柄：独立 SEND-ONLY（filter="false" 不抓包只注入），Captun 铁证。
+	// FORWARD 优先（响应走转发路径出热点口），失败回退 NETWORK（Outbound=1
+	// 本地发送语义出 IfIdx）。
+	sendFwd, err := openFlags("false", layerNetworkForward, flagSendOnly)
+	if err != nil {
+		closeHandle(h1)
+		return nil, fmt.Errorf("打开 FORWARD 注入句柄: %w", err)
+	}
+	sendNet, err := openFlags("false", layerNetwork, flagSendOnly)
+	if err != nil {
+		closeHandle(h1)
+		closeHandle(sendFwd)
+		return nil, fmt.Errorf("打开 NETWORK 注入句柄: %w", err)
+	}
+
 	var captured atomic.Int64
-	// 热点接口索引：初始为枚举值（可能 0），一旦 recv 捕获到手机包就用真实 IfIdx
-	// 自愈（Go 有时枚举不到热点接口 IP，但 WinDivert 会填正确的 IfIdx）。
+	// 热点接口索引 = 枚举值（net.Interfaces 找含 192.168.137.x 的接口）。
+	// 关键：**不要**从 FORWARD 捕获包的 IfIdx 覆盖——FORWARD 层 IfIdx 是
+	// "way out"（手机 SYN→公网的出接口 = WAN），不是热点口（Captun 明确注释
+	// "forward-layer ones carry the way out instead"）。v5 用 FORWARD IfIdx
+	// 注入把回包发去公网 → down_bytes=0。热点口只有枚举能可靠拿到。
 	var currentIfIdx atomic.Uint32
 	currentIfIdx.Store(ifIdx)
+	if ifIdx == 0 {
+		logger.Printf("capture: 警告 热点接口索引为 0（枚举失败），注入 IfIdx=0 由 WinDivert 按 dst 路由")
+	}
 
-	// 响应回包经 **FORWARD 层注入**（src=公网→dst=手机，Outbound=0 入站方向）：
+	// 响应回包经 **FORWARD 层注入**（Outbound=1，src=公网→dst=手机，IfIdx=热点口）：
 	// 直接注入转发路径出热点口，不依赖 TUN 写回（v3/v4 实测虚拟接口转发不达）
-	// 也不依赖 IP 转发开关。回包 src=公网不在过滤子网（filter src∈192.168.137.0/24），
-	// 不会被本 FORWARD 抓包句柄再抓。
+	// 也不依赖 IP 转发开关。FORWARD 失败回退 NETWORK 层（Outbound=1）。
+	// Captun 铁证：Outbound 位（bit 17）必须置 1，否则方向错误。
 	var lastInjErr time.Time
 	device.SetEgress(func(pkt []byte) error {
-		err := sendForward(h1, pkt, currentIfIdx.Load())
-		if err != nil && time.Since(lastInjErr) > 5*time.Second {
-			lastInjErr = time.Now()
-			logger.Printf("capture: FORWARD 注入回包失败: %v", err)
+		ifIdx := currentIfIdx.Load()
+		err := sendInjected(sendFwd, pkt, layerNetworkForward, ifIdx)
+		if err == nil {
+			return nil
 		}
-		return err
+		// FORWARD 注入被拒（Windows 有时拒绝 FORWARD 注入），回退 NETWORK 层。
+		err2 := sendInjected(sendNet, pkt, layerNetwork, ifIdx)
+		if err2 != nil && time.Since(lastInjErr) > 5*time.Second {
+			lastInjErr = time.Now()
+			logger.Printf("capture: FORWARD 注入失败(%v) 回退 NETWORK 也失败: %v", err, err2)
+		}
+		return err2
 	})
-	logger.Printf("capture: 响应经 FORWARD 层注入（Outbound=0，src=公网→dst=手机出热点口）")
+	logger.Printf("capture: 响应经 FORWARD 层注入（Outbound=1，IfIdx=热点口，回退 NETWORK）")
 
 	stopCh := make(chan struct{})
 	var wg sync.WaitGroup
 	var lastCapLog time.Time
+	var lastIfLog time.Time
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -291,8 +340,11 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 				logger.Printf("capture: recv: %v", err)
 				continue
 			}
-			if idx != 0 {
-				currentIfIdx.Store(idx)
+			// 诊断：FORWARD 层 IfIdx 是 "way out"（WAN），不是热点口——
+			// 只记录，**不覆盖** currentIfIdx（否则回包发去公网，v5 实测）。
+			if idx != 0 && time.Since(lastIfLog) > 10*time.Second {
+				lastIfLog = time.Now()
+				logger.Printf("capture: FORWARD 捕获 IfIdx=%d（way out=WAN，热点注入接口=%d，不覆盖）", idx, currentIfIdx.Load())
 			}
 			if n <= 20 {
 				continue
@@ -342,6 +394,8 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 		close(statsStop)
 		procShutdown.Call(uintptr(h1), uintptr(shutdownRecv))
 		closeHandle(h1)
+		closeHandle(sendFwd)
+		closeHandle(sendNet)
 		wg.Wait()
 	}
 	return stop, nil
