@@ -267,18 +267,15 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 	}
 	logger.Printf("capture: WinDivert FORWARD 抓包已打开（手机流量喂用户态栈）")
 
-	// 注入句柄：独立 SEND-ONLY（filter="false" 不抓包只注入），Captun 铁证。
-	// FORWARD 优先（响应走转发路径出热点口），失败回退 NETWORK（Outbound=1
-	// 本地发送语义出 IfIdx）。
-	sendFwd, err := openFlags("false", layerNetworkForward, flagSendOnly)
-	if err != nil {
-		closeHandle(h1)
-		return nil, fmt.Errorf("打开 FORWARD 注入句柄: %w", err)
-	}
+	// 注入句柄：独立 SEND-ONLY（filter="false" 不抓包只注入）。
+	// EasyHotspot 铁证（OnePlus 13 实测）：回包注入用 **NETWORK 层**（layer=0），
+	// Outbound=1 + 校验和位，**不设 IfIdx**（按 dst 路由出热点口）。v6 用 FORWARD
+	// 层注入成功但包不达手机（被 ICS 反向 NAT 丢）；EasyHotspot 禁用热点口转发 +
+	// NETWORK 注入能达。src=公网（非本机）在 NETWORK 层 Outbound 本会被源校验拒，
+	// 但**禁用热点口转发后**源校验不拦（EasyHotspot 实测）。
 	sendNet, err := openFlags("false", layerNetwork, flagSendOnly)
 	if err != nil {
 		closeHandle(h1)
-		closeHandle(sendFwd)
 		return nil, fmt.Errorf("打开 NETWORK 注入句柄: %w", err)
 	}
 
@@ -288,45 +285,38 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 	// "way out"（手机 SYN→公网的出接口 = WAN），不是热点口（Captun 明确注释
 	// "forward-layer ones carry the way out instead"）。v5 用 FORWARD IfIdx
 	// 注入把回包发去公网 → down_bytes=0。热点口只有枚举能可靠拿到。
+	// 注入 IfIdx=0（不设）：WinDivert NETWORK 层按 dst 路由出热点口（EasyHotspot
+	// 做法），无需热点口 IfIdx。
 	var currentIfIdx atomic.Uint32
 	currentIfIdx.Store(ifIdx)
 	if ifIdx == 0 {
-		logger.Printf("capture: 警告 热点接口索引为 0（枚举失败），注入 IfIdx=0 由 WinDivert 按 dst 路由")
+		logger.Printf("capture: 警告 热点接口索引为 0（枚举失败），WinDivert 按 dst 路由出热点口")
 	}
 
-	// 响应回包经 **FORWARD 层注入**（Outbound=1，src=公网→dst=手机，IfIdx=热点口）：
-	// 直接注入转发路径出热点口，不依赖 TUN 写回（v3/v4 实测虚拟接口转发不达）
-	// 也不依赖 IP 转发开关。FORWARD 失败回退 NETWORK 层（Outbound=1）。
-	// Captun 铁证：Outbound 位（bit 17）必须置 1，否则方向错误。
+	// 响应回包经 **NETWORK 层注入**（Outbound=1，src=公网→dst=手机，IfIdx=0 按
+	// dst 路由出热点口）。EasyHotspot 铁证：禁用热点口转发后 NETWORK 层注入
+	// Outbound=1 + 校验和位能达手机（OnePlus 13 实测）。不用 FORWARD 层（v6 实测
+	// 包被 ICS 反向 NAT 丢）、不用 TUN 写回（v3/v4 虚拟接口转发不达）。
 	var lastInjErr time.Time
 	var injCount atomic.Int64
 	device.SetEgress(func(pkt []byte) error {
-		ifIdx := currentIfIdx.Load()
-		err := sendInjected(sendFwd, pkt, layerNetworkForward, ifIdx)
-		if err == nil {
-			// 首次成功注入——确认 egress 被调用且 FORWARD 注入成功（若 down_bytes
-			// 仍 0 且此日志出现，说明包被 WinDivert 接收但未达手机 = ICS/路径丢弃）。
-			if injCount.Add(1) <= 3 {
-				logger.Printf("capture: FORWARD 注入成功 #%d（IfIdx=%d，包 len=%d，确认注入路径可用）", injCount.Load(), ifIdx, len(pkt))
+		// IfIdx=0：WinDivert NETWORK 层按 dst 路由出热点口（EasyHotspot 不设 IfIdx）。
+		err := sendInjected(sendNet, pkt, layerNetwork, 0)
+		if err != nil {
+			if time.Since(lastInjErr) > 5*time.Second {
+				lastInjErr = time.Now()
+				logger.Printf("capture: NETWORK 层注入失败: %v", err)
 			}
-			return nil
+			return err
 		}
-		// FORWARD 注入失败——**即使 NETWORK 回退成功也要记录**（v6 静默回退导致
-		// 无法区分「FORWARD 被拒」vs「FORWARD 成功但被 ICS 丢」，down_bytes=0
-		// 一直无法定位）。若 FORWARD 被拒，需修 FORWARD 注入；若 FORWARD 成功但
-		// 包不达手机，才是 ICS 丢弃（需绕过 ICS）。
-		if time.Since(lastInjErr) > 5*time.Second {
-			lastInjErr = time.Now()
-			logger.Printf("capture: FORWARD 注入失败: %v（回退 NETWORK）", err)
+		// 首次成功注入——确认 egress 被调用且注入成功（若 down_bytes 仍 0 且此
+		// 日志出现，说明包被 WinDivert 接收但未达手机 = ICS/路径丢弃）。
+		if injCount.Add(1) <= 3 {
+			logger.Printf("capture: NETWORK 层注入成功 #%d（len=%d，确认注入路径可用）", injCount.Load(), len(pkt))
 		}
-		err2 := sendInjected(sendNet, pkt, layerNetwork, ifIdx)
-		if err2 != nil && time.Since(lastInjErr) > 5*time.Second {
-			lastInjErr = time.Now()
-			logger.Printf("capture: NETWORK 回退也失败: %v", err2)
-		}
-		return err2
+		return nil
 	})
-	logger.Printf("capture: 响应经 FORWARD 层注入（Outbound=1，IfIdx=热点口，回退 NETWORK）")
+	logger.Printf("capture: 响应经 NETWORK 层注入（Outbound=1，IfIdx=0 按 dst 路由，EasyHotspot 方式）")
 
 	stopCh := make(chan struct{})
 	var wg sync.WaitGroup
@@ -407,7 +397,6 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 		close(statsStop)
 		procShutdown.Call(uintptr(h1), uintptr(shutdownRecv))
 		closeHandle(h1)
-		closeHandle(sendFwd)
 		closeHandle(sendNet)
 		wg.Wait()
 	}

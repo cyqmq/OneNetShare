@@ -297,22 +297,17 @@ func main() {
 			logger.Printf("capture: 手机流量捕获已启动（热点口 %s，喂给用户态栈）", cfg.TUN.HotspotSubnet)
 		}
 
-		// 开 Windows IP 转发：用户态栈响应经 TUN 写回（writePacket → iface.Write），
-		// 由 Windows 按路由转发 TUN→热点口发给手机（源=公网IP 原样，不做 NAT）。
-		// 注意：Win11 上 `netsh interface ipv4 set global forwarding=enabled` 可能
-		// 只设全局默认、**不生效于接口级**——须再加 `Set-NetIPInterface -Forwarding
-		// Enabled`（所有接口，含 TUN 与热点口），否则 TUN 写回包被丢弃、手机收不到
-		// SYN-ACK（v3 实测 down_bytes=0，而 Windows 栈 captive:80 回 204 达手机，
-		// 证明手机↔宿主通路正常，缺的只是转发开关）。
-		if out, err := exec.Command("netsh", "interface", "ipv4", "set", "global", "forwarding=enabled").CombinedOutput(); err != nil {
-			logger.Printf("开启 IP 转发失败: %v (%s)", err, strings.TrimSpace(string(out)))
+		// EasyHotspot 铁证（OnePlus 13 实测）：**禁用热点口 IPv4 转发**（不是启用！），
+		// 让 ICS 完全不参与手机流量（proxy 全权处理），防止 ICS 反向 NAT 丢回包。
+		// ICS 保留提供 DHCP。只禁用热点口（接口含子网网关 IP），不禁用其他接口。
+		// 注意：不能停 SharedAccess（会拆热点 AP，21:20 已证）；v4 实测**启用**
+		// 转发后 TUN/注入回包仍被 ICS 丢（方向反了）。
+		gw := hotspotGatewayIP(cfg.TUN.HotspotSubnet)
+		ps := fmt.Sprintf("$ip='%s';$if=Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue|Where-Object {$_.IPAddress -eq $ip}|Select-Object -First 1;if($if){Set-NetIPInterface -InterfaceIndex $if.InterfaceIndex -AddressFamily IPv4 -PolicyStore ActiveStore -Forwarding Disabled;'disabled ifIdx='+$if.InterfaceIndex}else{'hotspot gateway if not found'}", gw)
+		if out, err := exec.Command("powershell", "-NoProfile", "-Command", ps).CombinedOutput(); err != nil {
+			logger.Printf("禁用热点口转发失败: %v (%s)", err, strings.TrimSpace(string(out)))
 		} else {
-			logger.Printf("已开启 Windows IP 转发（netsh global）")
-		}
-		if out, err := exec.Command("powershell", "-NoProfile", "-Command", "Set-NetIPInterface -Forwarding Enabled").CombinedOutput(); err != nil {
-			logger.Printf("Set-NetIPInterface 转发失败: %v (%s)", err, strings.TrimSpace(string(out)))
-		} else {
-			logger.Printf("已开启所有接口 IP 转发（Set-NetIPInterface，TUN+热点口）")
+			logger.Printf("已禁用热点口 IPv4 转发（EasyHotspot 方式，ICS 不再丢回包）: %s", strings.TrimSpace(string(out)))
 		}
 
 		// Windows 栈 DNS 监听 0.0.0.0:53：手机查网关:53 走本机应答（经 Windows 栈，
@@ -325,7 +320,7 @@ func main() {
 		// ICS 保留，照常提供 DHCP（手机拿 192.168.137.x）与 DNS 转发；手机公网
 		// 单播被 FORWARD 层 drop（不 reinject），ICS NAT 收不到 → 不会 NAT 出 WAN。
 		// 手机原始包由 proxy 用户态栈转发，无需自备 DHCP（避免与 ICS DHCP 冲突）。
-		gw := hotspotGatewayIP(cfg.TUN.HotspotSubnet)
+		// gw 已在上面禁用转发处定义（热点网关 IP）。
 		if cfg.TUN.ShouldStopICS() {
 			logger.Printf("[ics] stop_ics=true 但不停服务：停 SharedAccess 会拆热点 AP（方案 A 判死）；ICS 保留提供 DHCP")
 		} else {
