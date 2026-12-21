@@ -299,17 +299,30 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 	// 也不依赖 IP 转发开关。FORWARD 失败回退 NETWORK 层（Outbound=1）。
 	// Captun 铁证：Outbound 位（bit 17）必须置 1，否则方向错误。
 	var lastInjErr time.Time
+	var injCount atomic.Int64
 	device.SetEgress(func(pkt []byte) error {
 		ifIdx := currentIfIdx.Load()
 		err := sendInjected(sendFwd, pkt, layerNetworkForward, ifIdx)
 		if err == nil {
+			// 首次成功注入——确认 egress 被调用且 FORWARD 注入成功（若 down_bytes
+			// 仍 0 且此日志出现，说明包被 WinDivert 接收但未达手机 = ICS/路径丢弃）。
+			if injCount.Add(1) <= 3 {
+				logger.Printf("capture: FORWARD 注入成功 #%d（IfIdx=%d，包 len=%d，确认注入路径可用）", injCount.Load(), ifIdx, len(pkt))
+			}
 			return nil
 		}
-		// FORWARD 注入被拒（Windows 有时拒绝 FORWARD 注入），回退 NETWORK 层。
+		// FORWARD 注入失败——**即使 NETWORK 回退成功也要记录**（v6 静默回退导致
+		// 无法区分「FORWARD 被拒」vs「FORWARD 成功但被 ICS 丢」，down_bytes=0
+		// 一直无法定位）。若 FORWARD 被拒，需修 FORWARD 注入；若 FORWARD 成功但
+		// 包不达手机，才是 ICS 丢弃（需绕过 ICS）。
+		if time.Since(lastInjErr) > 5*time.Second {
+			lastInjErr = time.Now()
+			logger.Printf("capture: FORWARD 注入失败: %v（回退 NETWORK）", err)
+		}
 		err2 := sendInjected(sendNet, pkt, layerNetwork, ifIdx)
 		if err2 != nil && time.Since(lastInjErr) > 5*time.Second {
 			lastInjErr = time.Now()
-			logger.Printf("capture: FORWARD 注入失败(%v) 回退 NETWORK 也失败: %v", err, err2)
+			logger.Printf("capture: NETWORK 回退也失败: %v", err2)
 		}
 		return err2
 	})
