@@ -94,17 +94,15 @@ func recv(h syscall.Handle, buf []byte) (int, uint32, error) {
 	return int(recvLen), addr.IfIdx, nil
 }
 
-// send 把响应包作为 **Inbound（Outbound=0）** 注入：模拟「公网→手机」的网络接收，
-// src=公网IP（非本地地址）、dst=手机。OS 按目标地址路由（IP 转发开启）转发出热点口
-// 直接到手机，不依赖 TUN→热点转发。
-//
-// 注意：不能 Outbound=1（本地发送），src=公网非本机地址会被源校验拒绝（此前
-// src=192.168.137.1 注入不达即此）。Inbound 注入走转发路径，src=公网不在过滤
-// 子网内，不会被 FORWARD 句柄再抓。
-func send(h syscall.Handle, pkt []byte, ifIdx uint32) error {
+// sendForward 把响应包作为 **FORWARD 层转发包** 注入：src=公网IP、dst=手机，
+// 走转发路径出热点口直接到手机。不依赖 TUN 写回（虚拟接口转发不可靠，v3/v4
+// 实测 down_bytes=0）也不依赖 IP 转发开关（WinDivert FORWARD 注入直接注入
+// 转发层）。回包 src=公网不在过滤子网内（filter 是 src∈192.168.137.0/24），
+// 不会被本 FORWARD 抓包句柄再抓。Outbound=0 → 入站（WAN→LAN）方向。
+func sendForward(h syscall.Handle, pkt []byte, ifIdx uint32) error {
 	var addr windivertAddress
-	addr.Flags = uint32(layerNetwork) | (uint32(eventNetworkPacket) << 8) // Outbound=0 → Inbound
-	addr.IfIdx = ifIdx
+	addr.Flags = uint32(layerNetworkForward) | (uint32(eventNetworkPacket) << 8) // Outbound=0 → WAN→LAN
+	addr.IfIdx = ifIdx // 出接口 = 热点口（手机所在）
 	var sentLen uint32
 	r, _, callErr := procSend.Call(
 		uintptr(h),
@@ -254,14 +252,20 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 	var currentIfIdx atomic.Uint32
 	currentIfIdx.Store(ifIdx)
 
-	// 响应回包走 **TUN 写回**（writePacket → iface.Write）：OS 从 TUN 读出回包，
-	// dst=手机 192.168.137.169 是热点口 on-link，路由表直接出热点口达手机。
-	// 不需要 TUN 接管默认路由（route=false），也不需要 WinDivert 注入——
-	// Outbound 注入 src=公网被源校验拒（v1 实测），Inbound 注入 NETWORK 层是
-	// 本机接收语义、OS 不转发（v2 实测 down_bytes=0）。TUN 写回是转发语义，
-	// 最可靠。
-	// 注意：不设置 device.SetEgress（保持默认 writePacket → TUN 写回）。
-	logger.Printf("capture: 响应经 TUN 写回（dst=手机 on-link 热点口，IP 转发已开）")
+	// 响应回包经 **FORWARD 层注入**（src=公网→dst=手机，Outbound=0 入站方向）：
+	// 直接注入转发路径出热点口，不依赖 TUN 写回（v3/v4 实测虚拟接口转发不达）
+	// 也不依赖 IP 转发开关。回包 src=公网不在过滤子网（filter src∈192.168.137.0/24），
+	// 不会被本 FORWARD 抓包句柄再抓。
+	var lastInjErr time.Time
+	device.SetEgress(func(pkt []byte) error {
+		err := sendForward(h1, pkt, currentIfIdx.Load())
+		if err != nil && time.Since(lastInjErr) > 5*time.Second {
+			lastInjErr = time.Now()
+			logger.Printf("capture: FORWARD 注入回包失败: %v", err)
+		}
+		return err
+	})
+	logger.Printf("capture: 响应经 FORWARD 层注入（Outbound=0，src=公网→dst=手机出热点口）")
 
 	stopCh := make(chan struct{})
 	var wg sync.WaitGroup
