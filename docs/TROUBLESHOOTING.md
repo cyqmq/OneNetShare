@@ -209,6 +209,31 @@ Restart-Service SharedAccess -Force
 
 **若网关 IP 持续丢失（AP 真掉）**→ 方案 A 死，转方案 B（LAYER_2）。
 
+### 方案 A 第二次实测（21:20，dev-20261221-211550-b557ef0）—— 方案 A 判死
+
+```
+21:20:40 [ics] SharedAccess 已停止
+21:21:00 [ics] 警告：热点网关 192.168.137.1 持续 20 秒丢失（热点 AP 可能掉线）
+21:21:20 [dhcp] 服务器已启动（退化 0.0.0.0:67，网关 IP 丢失期）
+```
+诊断（21:22）：`手机查询=0`、`conns=0`、SharedAccess 被用户重开（恢复）。
+
+**结论：停 `SharedAccess` = 移动热点 AP 永久掉线**（网关 `192.168.137.1` 持续 20 秒不恢复，
+与 RIVET 来源「停 SharedAccess → 移动热点停止工作」一致）。**方案 A 不可行。**
+
+**为何 21:07 v1 网关恢复了？** v1 有**自动回退**（2 秒后重启 SharedAccess）——是回退重启
+服务把网关 IP 拉回来的，不是 AP 自然恢复。v2 不回退 → AP 真掉暴露。
+
+**方案 B 重新评估**：WinDivert 是 **IP 层驱动（L3/L4），没有 LAYER_2（以太网帧）**，
+抓不到 ICS NAT 之前的单播帧。**原「WinDivert LAYER_2」方案不可行。**
+
+**下一步（按优先级）**：
+1. **重启 ICS 测试**（1 分钟，成本极低）：`Restart-Service SharedAccess` + 关开热点 + 手机重连。
+   Fix-Hotspot 表明这类「连上无网」常是 **ICS 运行实例状态损坏**，重启可修复 NAT 表/DNS proxy。
+   - 若通 → **根因是 ICS 实例损坏**，修复极简，手机直接经 ICS 上网（无需 proxy 单播转发）。
+2. 若不通 → 研究 **WFP（Windows Filtering Platform）** 是否能在 ICS NAT 之前拦截手机单播，
+   或深挖 ICS NAT 半坏（SYN-ACK 不 un-NAT）的根因与修复。
+
 ## 8. 备选方案（B：WinDivert LAYER_2）—— 若 A 的 AP 掉线则考虑
 
 - 用 WinDivert **LAYER_2** 抓手机单播（在 ICS NAT 之前），解析以太网帧喂 TUN
@@ -297,4 +322,6 @@ for ($i=0; $i -lt $bytes.Length-20; $i++) {
 - [ ] **停 ICS 后网关 IP 短暂丢失是正常过渡**（AP 重建），不是永久掉线——回退阈值要 ≥20 秒，别用 2 秒误判。
 - [ ] **DHCP server 绑 `0.0.0.0:67` 会收上游以太网 DHCP**：必须 `isLocalMAC` 过滤本地接口 MAC。
 - [ ] **DHCP 回包源 IP 必须=网关**（手机认 option 54 也看源 IP）：优先绑 `gw:67`，轮询等网关 IP 恢复。
-- [ ] **停 ICS 后若网关 IP 持续丢失（>20s）** = AP 真掉 → 方案 A 死，转方案 B（LAYER_2），别硬试。
+- [ ] **停 SharedAccess = 移动热点 AP 永久掉线**（网关 IP 持续丢失>20s，21:20 实测铁证）——**方案 A 不可行，别再试**。
+- [ ] **WinDivert 没有 LAYER_2**（它是 IP 层驱动，抓不到以太网帧）——原「方案 B：WinDivert L2」不可行。
+- [ ] **ICS NAT 半坏（SYN-ACK 不 un-NAT）可能是 ICS 实例状态损坏**：先试 `Restart-Service SharedAccess` + 关开热点，修复则无需 proxy 单播转发。
