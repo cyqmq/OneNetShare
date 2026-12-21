@@ -246,13 +246,7 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 	if err != nil {
 		return nil, err
 	}
-	// handle2：NETWORK 层注入回包（本地发送语义，不经 FORWARD，不触发再抓）。
-	h2, err := open("false", layerNetwork)
-	if err != nil {
-		closeHandle(h1)
-		return nil, fmt.Errorf("打开 NETWORK 注入句柄: %w", err)
-	}
-	logger.Printf("capture: WinDivert FORWARD 抓包 + NETWORK 注入已打开（手机流量喂用户态栈）")
+	logger.Printf("capture: WinDivert FORWARD 抓包已打开（手机流量喂用户态栈）")
 
 	var captured atomic.Int64
 	// 热点接口索引：初始为枚举值（可能 0），一旦 recv 捕获到手机包就用真实 IfIdx
@@ -260,20 +254,14 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 	var currentIfIdx atomic.Uint32
 	currentIfIdx.Store(ifIdx)
 
-	// 响应回包经 NETWORK 层注入（Inbound，Outbound=0）：src=公网IP 原样、dst=手机，
-	// OS 按 dst 路由（IP 转发开启）转发出热点口直接达手机。不依赖 TUN 写回。
-	// 注意：Outbound=1 注入 src=公网（非本机地址）会被源校验拒绝（之前实测 src=
-	// 192.168.137.1 注入不达即此），故用 Inbound 模拟网络接收。
-	var lastInjErr time.Time
-	device.SetEgress(func(pkt []byte) error {
-		err := send(h2, pkt, currentIfIdx.Load())
-		if err != nil && time.Since(lastInjErr) > 5*time.Second {
-			lastInjErr = time.Now()
-			logger.Printf("capture: 注入回包失败: %v", err)
-		}
-		return err
-	})
-	logger.Printf("capture: 响应经 NETWORK 层注入（Inbound，src=公网→dst=手机）")
+	// 响应回包走 **TUN 写回**（writePacket → iface.Write）：OS 从 TUN 读出回包，
+	// dst=手机 192.168.137.169 是热点口 on-link，路由表直接出热点口达手机。
+	// 不需要 TUN 接管默认路由（route=false），也不需要 WinDivert 注入——
+	// Outbound 注入 src=公网被源校验拒（v1 实测），Inbound 注入 NETWORK 层是
+	// 本机接收语义、OS 不转发（v2 实测 down_bytes=0）。TUN 写回是转发语义，
+	// 最可靠。
+	// 注意：不设置 device.SetEgress（保持默认 writePacket → TUN 写回）。
+	logger.Printf("capture: 响应经 TUN 写回（dst=手机 on-link 热点口，IP 转发已开）")
 
 	stopCh := make(chan struct{})
 	var wg sync.WaitGroup
@@ -349,9 +337,7 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 		close(stopCh)
 		close(statsStop)
 		procShutdown.Call(uintptr(h1), uintptr(shutdownRecv))
-		procShutdown.Call(uintptr(h2), uintptr(shutdownRecv))
 		closeHandle(h1)
-		closeHandle(h2)
 		wg.Wait()
 	}
 	return stop, nil
