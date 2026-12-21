@@ -299,10 +299,20 @@ func main() {
 
 		// 开 Windows IP 转发：用户态栈响应经 TUN 写回（writePacket → iface.Write），
 		// 由 Windows 按路由转发 TUN→热点口发给手机（源=公网IP 原样，不做 NAT）。
+		// 注意：Win11 上 `netsh interface ipv4 set global forwarding=enabled` 可能
+		// 只设全局默认、**不生效于接口级**——须再加 `Set-NetIPInterface -Forwarding
+		// Enabled`（所有接口，含 TUN 与热点口），否则 TUN 写回包被丢弃、手机收不到
+		// SYN-ACK（v3 实测 down_bytes=0，而 Windows 栈 captive:80 回 204 达手机，
+		// 证明手机↔宿主通路正常，缺的只是转发开关）。
 		if out, err := exec.Command("netsh", "interface", "ipv4", "set", "global", "forwarding=enabled").CombinedOutput(); err != nil {
 			logger.Printf("开启 IP 转发失败: %v (%s)", err, strings.TrimSpace(string(out)))
 		} else {
-			logger.Printf("已开启 Windows IP 转发（TUN→热点口回包依赖）")
+			logger.Printf("已开启 Windows IP 转发（netsh global）")
+		}
+		if out, err := exec.Command("powershell", "-NoProfile", "-Command", "Set-NetIPInterface -Forwarding Enabled").CombinedOutput(); err != nil {
+			logger.Printf("Set-NetIPInterface 转发失败: %v (%s)", err, strings.TrimSpace(string(out)))
+		} else {
+			logger.Printf("已开启所有接口 IP 转发（Set-NetIPInterface，TUN+热点口）")
 		}
 
 		// Windows 栈 DNS 监听 0.0.0.0:53：手机查网关:53 走本机应答（经 Windows 栈，
