@@ -88,6 +88,42 @@ func startCaptivePortal(gatewayIP string, logger *log.Logger) {
 	logger.Printf("captive portal 已监听 %s（任意请求返回 204，网关 %s 由用户态栈处理）", addr, gatewayIP)
 }
 
+// stopWindowsICS 停止 Windows ICS（SharedAccess）服务，避免其在 WinDivert 可见层
+// 之下 NAT 手机单播。pktmon 铁证：手机 SYN 被 ICS NAT 后 SYN-ACK 不 un-NAT 回
+// 手机，导致 WinDivert 抓不到手机公网包、手机判无网。停止后手机单播达 WinDivert，
+// 由 proxy 转发；手机 IP 由 proxy 自备 DHCP server 提供。
+//
+// 风险：移动热点（Mobile Hotspot）由 icssvc 承载，停服务可能使热点 AP 掉线
+// （网关 IP 丢失）。此时自动重启服务回退并记录警告（用户可设 stop_ics=false）。
+func stopWindowsICS(gatewayIP string, logger *log.Logger) {
+	out, err := exec.Command("sc.exe", "stop", "SharedAccess").CombinedOutput()
+	if err != nil {
+		logger.Printf("[ics] 停止 SharedAccess 失败: %v (%s)", err, strings.TrimSpace(string(out)))
+		return
+	}
+	logger.Printf("[ics] SharedAccess 已停止（手机单播将不再被 ICS NAT，由 proxy 转发）")
+	// 等服务停止/适配器反应，再检查热点网关是否仍在（AP 是否掉线）。
+	time.Sleep(2 * time.Second)
+	if gatewayIP != "" && !hasLocalIPv4(gatewayIP) {
+		logger.Printf("[ics] 警告：热点网关 %s 丢失（热点 AP 可能掉线），重启 SharedAccess 回退", gatewayIP)
+		exec.Command("sc.exe", "start", "SharedAccess").Run()
+	}
+}
+
+// hasLocalIPv4 判断指定 IPv4 是否绑定在任一本地接口上。
+func hasLocalIPv4(ip string) bool {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	for _, a := range addrs {
+		if a.String() == ip || strings.HasPrefix(a.String(), ip+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 func main() {
 	showVersion := flag.Bool("version", false, "显示版本")
 	configPath := flag.String("config", "", "配置文件路径")
@@ -262,8 +298,31 @@ func main() {
 			logger.Printf("Windows 栈 DNS 监听失败: %v（手机 DNS 将无应答）", err)
 		}
 
+		// 停 Windows ICS（SharedAccess）：ICS 在 WinDivert 可见层之下 NAT 手机单播
+		// （pktmon 铁证：手机 SYN 被 NAT 后 SYN-ACK 不 un-NAT 回手机 → WinDivert
+		// 抓不到手机公网包 → 手机判无网）。停止后手机单播达 WinDivert，由 proxy 转发。
+		gw := hotspotGatewayIP(cfg.TUN.HotspotSubnet)
+		if cfg.TUN.ShouldStopICS() {
+			stopWindowsICS(gw, logger)
+		}
+
+		// proxy 自备 DHCP server（ICS 停止后手机拿 IP，不再依赖 ICS DHCP）。
+		var gwIP net.IP
+		if gw != "" {
+			gwIP = net.ParseIP(gw)
+		}
+		if gwIP != nil {
+			dhcpStop, dhcpErr := deviceforge.StartDHCPServer(cfg.TUN.HotspotSubnet, gwIP, gwIP, logger)
+			if dhcpErr != nil {
+				logger.Printf("DHCP 服务器启动失败: %v（手机可能拿不到 IP）", dhcpErr)
+			} else {
+				defer dhcpStop()
+				logger.Printf("DHCP 服务器已启动（手机经 proxy 拿 IP）")
+			}
+		}
+
 		// 热点网关 :80 返回 204，让 Android 连通性检测通过（否则手机连网关:80 收 RST → 判无网）。
-		if gw := hotspotGatewayIP(cfg.TUN.HotspotSubnet); gw != "" {
+		if gw != "" {
 			startCaptivePortal(gw, logger)
 		}
 

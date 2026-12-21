@@ -69,7 +69,16 @@ type TUNConfig struct {
 	// HotspotSubnet 是手机所在热点子网（CIDR）。WinDivert 捕获手机流量用，
 	// 默认 192.168.137.0/24（ICS 热点默认段）。
 	HotspotSubnet string `json:"hotspot_subnet"`
+	// StopICS 停止 Windows ICS（SharedAccess），避免 ICS 在 WinDivert 可见层
+	// 之下 NAT 手机单播（pktmon 铁证：手机 SYN 被 NAT 后 SYN-ACK 不 un-NAT 回
+	// 手机，导致 WinDivert 抓不到手机公网包、手机判无网）。停后手机单播达
+	// WinDivert，由 proxy 转发；手机 IP 由 proxy 的 DHCP server 提供。
+	// 默认 true（TUN 模式下自动启用）；设为 false 回退（依赖 ICS DHCP+NAT）。
+	StopICS *bool `json:"stop_ics,omitempty"`
 }
+
+// ShouldStopICS 返回是否停止 Windows ICS（默认 true，TUN 模式下）。
+func (c TUNConfig) ShouldStopICS() bool { return boolOr(c.StopICS, true) }
 
 type DeviceForgeConfig struct {
 	Enabled  bool            `json:"enabled"`
@@ -99,17 +108,17 @@ func (c OutboundGuardConfig) IsEnabled() bool {
 // 启用后 hotspot-proxy 会作为常驻 worker 检测网络、认证并心跳保活。
 // provider 留空时默认 "esurfing"（广东天翼 CCTP 客户端协议）。
 type AuthConfig struct {
-	Enabled        bool   `json:"enabled"`
-	Provider       string `json:"provider,omitempty"`
-	Username       string `json:"username,omitempty"`
-	Password       string `json:"password,omitempty"`
-	BindInterface  string `json:"bind_interface,omitempty"`
-	DnsAddress     string `json:"dns_address,omitempty"`
-	DetectionURL   string `json:"detection_url,omitempty"`
-	UserAgent      string `json:"user_agent,omitempty"`
-	CheckInterval  int    `json:"check_interval,omitempty"`
-	RetryInterval  int    `json:"retry_interval,omitempty"`
-	SessionsDir    string `json:"sessions_dir,omitempty"`
+	Enabled       bool   `json:"enabled"`
+	Provider      string `json:"provider,omitempty"`
+	Username      string `json:"username,omitempty"`
+	Password      string `json:"password,omitempty"`
+	BindInterface string `json:"bind_interface,omitempty"`
+	DnsAddress    string `json:"dns_address,omitempty"`
+	DetectionURL  string `json:"detection_url,omitempty"`
+	UserAgent     string `json:"user_agent,omitempty"`
+	CheckInterval int    `json:"check_interval,omitempty"`
+	RetryInterval int    `json:"retry_interval,omitempty"`
+	SessionsDir   string `json:"sessions_dir,omitempty"`
 }
 
 type UDPForgeConfig struct {
