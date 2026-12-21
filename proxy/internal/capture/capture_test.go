@@ -27,7 +27,7 @@ func TestPhoneFilter(t *testing.T) {
 		t.Fatalf("无效子网返回 false")
 	}
 	// 应包含关键条件（dst=网关的 :53/:80 已移除，走 Windows 栈本机监听）
-	for _, want := range []string{"ip.SrcAddr >= 192.168.137.0", "ip.SrcAddr <= 192.168.137.255", "ip.DstAddr != 255.255.255.255", "udp.DstPort != 67", "udp.DstPort != 68", "tcp or", "ip.SrcAddr != 192.168.137.1", "ip.DstAddr < 192.168.137.0", "ip.DstAddr > 192.168.137.255"} {
+	for _, want := range []string{"ip.SrcAddr >= 192.168.137.0", "ip.SrcAddr <= 192.168.137.255", "ip.DstAddr != 255.255.255.255", "udp.DstPort != 67", "udp.DstPort != 68", "tcp or", "ip.SrcAddr != 192.168.137.1", "ip.DstAddr < 192.168.137.0", "ip.DstAddr > 192.168.137.255", "ip.DstAddr < 224.0.0.0"} {
 		if !contains(f, want) {
 			t.Fatalf("过滤缺少 %q\n%s", want, f)
 		}
@@ -66,5 +66,9 @@ func TestAddressSize(t *testing.T) {
 	if addrFlagOutbound != 1<<17 {
 		t.Fatalf("Outbound 位应为 1<<17，实际 %#x", addrFlagOutbound)
 	}
-	t.Logf("OK: address=80 字节, outbound bit=0x%x", addrFlagOutbound)
+	// 注入标志 = Outbound | IP/TCP/UDP 校验和有效 = 0xE20000（EasyHotspot addr[10]=0xe2）。
+	if addrFlagInject != 0xE20000 {
+		t.Fatalf("注入标志应为 0xE20000，实际 %#x", addrFlagInject)
+	}
+	t.Logf("OK: address=80 字节, outbound bit=0x%x, inject flags=0x%x", addrFlagOutbound, addrFlagInject)
 }

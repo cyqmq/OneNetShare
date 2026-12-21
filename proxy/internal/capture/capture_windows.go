@@ -10,10 +10,13 @@
 // 用 WinDivert 捕获喂进用户态栈；上游 dial 走物理网卡默认路由，不再自环。
 //
 // 响应路径：用户态栈生成的响应包（dst=手机 192.168.137.x）经 SetEgress →
-// sendInjected 在 **FORWARD 层注入（Outbound=1，IfIdx=热点口）**：直接注入转发
-// 路径出热点口到手机。Captun 铁证：FORWARD 层 IfIdx 是 "way out"（WAN），不能
-// 从 FORWARD 捕获包学热点口，必须用枚举；Outbound 位（bit 17）必须置 1。FORWARD
-// 注入被 Windows 拒时回退 NETWORK 层（Outbound=1，本地发送出 IfIdx）。
+// sendInjected 在 **NETWORK 层注入（Outbound=1，IfIdx=0 按 dst 路由）**：
+// EasyHotspot 铁证（OnePlus 13 实测）——addr 标志 = 0xe2（Outbound bit17 +
+// IP/TCP/UDP 校验和有效 bit21/22/23，即 32 位 Flags 0xE20000），IfIdx=SubIfIdx=0，
+// 让 WinDivert 按 dst 路由**本地投递(L2)直达手机**，不碰 ICS 反向 NAT。
+// v6 用 FORWARD 层注入虽 WinDivertSend 成功但包不达手机（被 ICS 反向 NAT 丢）；
+// 根因正是 layer 用错（FORWARD 强制走转发路径）+ IfIdx 用错。改用 NETWORK 层 +
+// IfIdx=0 即修正。
 package capture
 
 import (
@@ -46,7 +49,14 @@ const (
 	eventNetworkPacket  = 0     // WINDIVERT_EVENT_NETWORK_PACKET
 	shutdownRecv        = 0x1   // WINDIVERT_SHUTDOWN_RECV
 	addrFlagOutbound    = 1 << 17 // WINDIVERT_ADDRESS 位域：Outbound 位于 bit 17
-	flagSendOnly        = 0x0008 // WINDIVERT_FLAG_SEND_ONLY：句柄只注入不抓包
+	addrFlagIPChecksum  = 1 << 21 // WINDIVERT_ADDRESS 位域：IPChecksum 位于 bit 21
+	addrFlagTCPChecksum = 1 << 22 // WINDIVERT_ADDRESS 位域：TCPChecksum 位于 bit 22
+	addrFlagUDPChecksum = 1 << 23 // WINDIVERT_ADDRESS 位域：UDPChecksum 位于 bit 23
+	// 注入回包用标志：Outbound + IP/TCP/UDP 校验和有效（= 0xE20000，对应
+	// EasyHotspot 的 address[10]=0xe2）。告诉驱动三个校验和已由用户态
+	// （gVisor + CalcChecksums）算好，驱动不再重算/校验。
+	addrFlagInject = addrFlagOutbound | addrFlagIPChecksum | addrFlagTCPChecksum | addrFlagUDPChecksum
+	flagSendOnly   = 0x0008 // WINDIVERT_FLAG_SEND_ONLY：句柄只注入不抓包
 )
 
 // windivertAddress 对应 WINDIVERT_ADDRESS（x64 布局，80 字节）。
@@ -104,25 +114,29 @@ func recv(h syscall.Handle, buf []byte) (int, uint32, error) {
 	return int(recvLen), addr.IfIdx, nil
 }
 
-// sendInjected 把响应包经 `layer` 层注入，**Outbound=1**（从 IfIdx 接口发出），
-// src=公网IP、dst=手机，走转发路径出热点口直接到手机。
+// sendInjected 把响应包经 `layer` 层注入，**Outbound=1** + **IP/TCP/UDP 校验和
+// 有效位**（EasyHotspot address[10]=0xe2），src=公网IP、dst=手机，IfIdx=0 按 dst
+// 路由**本地投递(L2)直达手机**，不碰 ICS 反向 NAT。
 //
-// Captun 铁证（对照）：FORWARD 层注入用 Address::outbound = Outbound=1 + IfIdx=
-// 热点口。v5 实测 Outbound=0 不达（且 IfIdx 被 FORWARD 捕获覆盖成 WAN，回包发
-// 去公网）。注入前必须 WinDivertHelperCalcChecksums 修校验和（WinDivert 不会
-// 自动算），并标记 addr 位让驱动不重复算。
+// 关键（EasyHotspot 铁证）：addr 标志必须同时置 Outbound(bit17) 与三个
+// checksum-valid(bit21/22/23) = 0xE20000，且 IfIdx=SubIfIdx=0（不设，让
+// WinDivert 按 dst 路由）。v6 用 FORWARD 层 + IfIdx=热点口虽 WinDivertSend
+// 成功但包被 ICS 反向 NAT 丢（down_bytes=0）；改 NETWORK 层 + IfIdx=0 即修正。
+// 注入前必须 WinDivertHelperCalcChecksums 修校验和（WinDivert 不会自动算）。
 //
 // 回包 src=公网不在过滤子网（filter src∈192.168.137.0/24），不会被抓包句柄再抓。
 func sendInjected(h syscall.Handle, pkt []byte, layer uint32, ifIdx uint32) error {
 	var addr windivertAddress
-	addr.Flags = layer | addrFlagOutbound // Outbound=1：从 IfIdx 接口发出
-	addr.IfIdx = ifIdx                    // 出接口 = 热点口（手机所在）
+	// Outbound + IP/TCP/UDP 校验和有效（0xE20000）。告诉驱动校验和已由用户态算好，
+	// 不要重算（否则驱动可能因校验和"无效"丢弃或重复计算）。
+	addr.Flags = layer | addrFlagInject
+	addr.IfIdx = ifIdx // 0 = 按 dst 路由（回包 dst=手机 → 本地投递出热点口）
 	// 注入前修 IP/TCP/UDP 校验和并标记 addr 位（WinDivert 发送时不再重复计算）。
 	procCalcChecksums.Call(
 		uintptr(unsafe.Pointer(&pkt[0])),
 		uintptr(len(pkt)),
 		uintptr(unsafe.Pointer(&addr)),
-		0,
+		uintptr(unsafe.Sizeof(addr)),
 	)
 	var sentLen uint32
 	r, _, callErr := procSend.Call(
@@ -183,7 +197,10 @@ func phoneFilter(subnet string, gateway net.IP) string {
 		srcCond += " and (ip.SrcAddr != " + gwStr + ")"
 	}
 	// dst 不在子网（去公网，TCP/UDP 都捕获）。网关 :53/:80 走 Windows 栈本机监听。
-	dstCond := "(ip.DstAddr < " + netStr + ") or (ip.DstAddr > " + bcastStr + ")"
+	// 排除组播/保留（>=224.0.0.0）——手机 mDNS/SSDP 等组播不进用户态栈。
+	// 注意：WinDivert 过滤语法严禁 not(...)（WinError 87），一律显式区间比较。
+	dstCond := "(ip.DstAddr < " + netStr + ") or ((ip.DstAddr > " + bcastStr +
+		") and (ip.DstAddr < 224.0.0.0))"
 	_ = gwStr
 
 	return "((" + srcCond +
@@ -237,35 +254,38 @@ func findHotspotInterface(subnet string) (uint32, net.IP) {
 // Start 启动 WinDivert 捕获，把手机数据包喂给 device.Feed，并把设备 egress
 // 设为 WinDivert 注入（响应直接回手机，绕开 TUN）。
 //
-// 关键：手机公网单播在 **FORWARD 层**（NETWORK_FORWARD）能抓到 pre-NAT 原始包
-// （src=192.168.137.x，零成本验证已铁证 2131/2138），NETWORK 层抓不到（现有
-// pktmon 铁证）。因此：
-//   - handle1 = FORWARD 层抓手机出向公网包，**drop 不 reinject** → ICS NAT 收不到
-//     手机包 → 不会 NAT 出 WAN（手机 SYN 不会卡 SYN_SENT）。
-//   - handle2 = NETWORK 层注入响应包（Outbound=1，src=公网IP→dst=手机），OS 按
-//     目标地址路由出热点口直接达手机（src=公网非本地地址，可过源校验；此前
-//     src=网关IP 被源校验丢弃是另一回事）。
+// 关键（EasyHotspot 铁证 + 子代理源码级分析）：
+//   - 禁用热点口转发后（main.go），手机包**不再走 FORWARD 层**（转发路径被禁），
+//     h1 必须改 **NETWORK 层 INBOUND**：在 IP 层入口、ICS/forward 之前看到手机
+//     原始包（与转发开关无关），**消费掉不 reinject**（flags=0 = drop）→ ICS 拿
+//     不到原包（无 impostor 泄漏、无 SYN 重复出 WAN）。EasyHotspot 用 NDIS/ETW
+//     物理层抓包，Go 里用 WinDivert NETWORK-INBOUND 等效替代。
+//   - handle2 = NETWORK 层注入响应包（Outbound=1 + 校验和位 + IfIdx=0 按 dst 路由），
+//     src=公网IP→dst=手机，**本地投递(L2)直达手机**，绕过 ICS 反向 NAT。
 //   - 不停 ICS：ICS 照常提供 DHCP（手机拿 192.168.137.x）；NAT 因手机包已被
-//     FORWARD 层 drop 而无事可做。
-//   - 无需 impostor-drop：我们完全 drop 手机出向包，NAT 收不到 → 不注入 NAT 副本。
+//     NETWORK-INBOUND 消费而无事可做。
 func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error) {
 	ifIdx, gwIP := findHotspotInterface(subnet)
 	if gwIP == nil {
 		return nil, fmt.Errorf("无法确定热点网关 IP（子网 %s 无接口或无效）", subnet)
 	}
 	filter := phoneFilter(subnet, gwIP)
-	logger.Printf("capture: WinDivert FORWARD 过滤=%s 热点接口索引=%d 网关=%v", filter, ifIdx, gwIP)
+	// NETWORK 层抓手机入向公网包（inbound）：IP 层入口、ICS/forward 之前，与转发
+	// 开关无关。禁用热点口转发后 FORWARD 层抓不到（子代理铁证），必须 NETWORK。
+	filterInbound := filter + " and inbound"
+	logger.Printf("capture: WinDivert NETWORK-INBOUND 过滤=%s 热点接口索引=%d 网关=%v", filterInbound, ifIdx, gwIP)
 
 	// 用户态栈需要知道网关 IP：发往网关:80 的 TCP（Android captive 探测）
 	// 在本地回 204，不 dial 上游。
 	device.SetGateway(gwIP)
 
-	// handle1：FORWARD 层抓手机出向公网包（drop，不 reinject）。
-	h1, err := open(filter, layerNetworkForward)
+	// handle1：NETWORK-INBOUND 层抓手机出向公网包（drop，不 reinject → 消费掉）。
+	// flags=0：捕获 + 不 reinject（WinDivert 默认拦截），ICS 拿不到原包。
+	h1, err := open(filterInbound, layerNetwork)
 	if err != nil {
 		return nil, err
 	}
-	logger.Printf("capture: WinDivert FORWARD 抓包已打开（手机流量喂用户态栈）")
+	logger.Printf("capture: WinDivert NETWORK-INBOUND 抓包已打开（手机流量喂用户态栈）")
 
 	// 注入句柄：独立 SEND-ONLY（filter="false" 不抓包只注入）。
 	// EasyHotspot 铁证（OnePlus 13 实测）：回包注入用 **NETWORK 层**（layer=0），
@@ -281,12 +301,8 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 
 	var captured atomic.Int64
 	// 热点接口索引 = 枚举值（net.Interfaces 找含 192.168.137.x 的接口）。
-	// 关键：**不要**从 FORWARD 捕获包的 IfIdx 覆盖——FORWARD 层 IfIdx 是
-	// "way out"（手机 SYN→公网的出接口 = WAN），不是热点口（Captun 明确注释
-	// "forward-layer ones carry the way out instead"）。v5 用 FORWARD IfIdx
-	// 注入把回包发去公网 → down_bytes=0。热点口只有枚举能可靠拿到。
-	// 注入 IfIdx=0（不设）：WinDivert NETWORK 层按 dst 路由出热点口（EasyHotspot
-	// 做法），无需热点口 IfIdx。
+	// 仅用于诊断日志（NETWORK-INBOUND 捕获包的 IfIdx = 接收接口 = 热点口）。
+	// 注入**不用** IfIdx（IfIdx=0 按 dst 路由，EasyHotspot 铁证），故不覆盖。
 	var currentIfIdx atomic.Uint32
 	currentIfIdx.Store(ifIdx)
 	if ifIdx == 0 {
@@ -343,11 +359,11 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 				logger.Printf("capture: recv: %v", err)
 				continue
 			}
-			// 诊断：FORWARD 层 IfIdx 是 "way out"（WAN），不是热点口——
-			// 只记录，**不覆盖** currentIfIdx（否则回包发去公网，v5 实测）。
+			// 诊断：NETWORK-INBOUND 层 IfIdx = 接收接口（热点口），仅记录不覆盖。
+			// 注入不用 IfIdx（=0 按 dst 路由），故不覆盖 currentIfIdx。
 			if idx != 0 && time.Since(lastIfLog) > 10*time.Second {
 				lastIfLog = time.Now()
-				logger.Printf("capture: FORWARD 捕获 IfIdx=%d（way out=WAN，热点注入接口=%d，不覆盖）", idx, currentIfIdx.Load())
+				logger.Printf("capture: NETWORK-INBOUND 捕获 IfIdx=%d（接收接口=热点口，枚举=%d）", idx, currentIfIdx.Load())
 			}
 			if n <= 20 {
 				continue
@@ -387,7 +403,7 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 			case <-statsStop:
 				return
 			case <-t.C:
-				logger.Printf("capture: 已捕获 %d 包（FORWARD 层）", captured.Load())
+				logger.Printf("capture: 已捕获 %d 包（NETWORK-INBOUND 层）", captured.Load())
 			}
 		}
 	}()

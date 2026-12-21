@@ -309,6 +309,17 @@ func main() {
 		} else {
 			logger.Printf("已禁用热点口 IPv4 转发（EasyHotspot 方式，ICS 不再丢回包）: %s", strings.TrimSpace(string(out)))
 		}
+		// 退出时恢复热点口转发（ActiveStore 易失，进程结束后若不恢复手机断网）。
+		// defer 只在下面的阻塞循环退出（stopCh/信号）时触发，TUN 初始化失败提前
+		// return 时尚未注册，不会误恢复。
+		defer func() {
+			ps := fmt.Sprintf("$ip='%s';$if=Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue|Where-Object {$_.IPAddress -eq $ip}|Select-Object -First 1;if($if){Set-NetIPInterface -InterfaceIndex $if.InterfaceIndex -AddressFamily IPv4 -PolicyStore ActiveStore -Forwarding Enabled;'restored ifIdx='+$if.InterfaceIndex}else{'hotspot gateway not found, skip restore'}", gw)
+			if out, err := exec.Command("powershell", "-NoProfile", "-Command", ps).CombinedOutput(); err != nil {
+				logger.Printf("恢复热点口转发失败: %v (%s)", err, strings.TrimSpace(string(out)))
+			} else {
+				logger.Printf("已恢复热点口 IPv4 转发: %s", strings.TrimSpace(string(out)))
+			}
+		}()
 
 		// Windows 栈 DNS 监听 0.0.0.0:53：手机查网关:53 走本机应答（经 Windows 栈，
 		// 一定达手机），绕开 WinDivert 注入不达（src=192.168.137.1 被源校验丢弃）。
@@ -318,13 +329,13 @@ func main() {
 
 		// 不停 Windows ICS（SharedAccess）：方案 A 判死（停服务会永久拆热点 AP）。
 		// ICS 保留，照常提供 DHCP（手机拿 192.168.137.x）与 DNS 转发；手机公网
-		// 单播被 FORWARD 层 drop（不 reinject），ICS NAT 收不到 → 不会 NAT 出 WAN。
-		// 手机原始包由 proxy 用户态栈转发，无需自备 DHCP（避免与 ICS DHCP 冲突）。
-		// gw 已在上面禁用转发处定义（热点网关 IP）。
+		// 单播被 NETWORK-INBOUND 层 drop（不 reinject），ICS NAT 收不到 → 不会
+		// NAT 出 WAN。手机原始包由 proxy 用户态栈转发，无需自备 DHCP（避免与
+		// ICS DHCP 冲突）。gw 已在上面禁用转发处定义（热点网关 IP）。
 		if cfg.TUN.ShouldStopICS() {
 			logger.Printf("[ics] stop_ics=true 但不停服务：停 SharedAccess 会拆热点 AP（方案 A 判死）；ICS 保留提供 DHCP")
 		} else {
-			logger.Printf("[ics] ICS 保留（提供 DHCP + DNS 转发）；手机公网包由 FORWARD 层 drop 后 proxy 转发")
+			logger.Printf("[ics] ICS 保留（提供 DHCP + DNS 转发）；手机公网包由 NETWORK-INBOUND 层 drop 后 proxy 转发")
 		}
 
 		// 热点网关 :80 返回 204，让 Android 连通性检测通过（否则手机连网关:80 收 RST → 判无网）。
