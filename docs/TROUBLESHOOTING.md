@@ -227,6 +227,207 @@ Restart-Service SharedAccess -Force
 **方案 B 重新评估**：WinDivert 是 **IP 层驱动（L3/L4），没有 LAYER_2（以太网帧）**，
 抓不到 ICS NAT 之前的单播帧。**原「WinDivert LAYER_2」方案不可行。**
 
+### 绕过方案研究（子代理 2，2026-12-21 晚）—— 重大突破，实证可行
+
+**子代理深挖 WinDivert/ICS 冲突，推翻部分旧结论，找到实证可行的 Windows 方案：**
+
+**关键区分（所有可行方案的基础）**：
+- ❌ **block / 改包后回注同一路径** —— 与 NAT 竞争，不可靠（basil00 官方声明）。
+- ✅ **capture（`NETWORK_FORWARD` 层抓）→ drop → 向本机注入改写副本（`NETWORK` 层）**
+  —— **实践中大量项目成功**（ZEEload/EasyHotspot/CruiseShare/Captun/mitmproxy）。
+  NAT 仍在跑，但你在 NAT 之前把包"偷走"、从本机栈"伪装成客户端"重新注入本地代理。
+
+**`NETWORK_FORWARD` 层能抓到 NAT 前的原始包**（仍带 192.168.137.x 私有源地址）——
+**我们之前以为 FORWARD 也抓不到，是错的**（basil00 #39 亲自给出双 handle 方法：
+`handle1=FORWARD` 抓客户端出向包，`handle2=NETWORK` 注入改写副本到本机代理端口）。
+
+**实证项目**：
+- **[ZEEload `win_sideload.py`](https://github.com/jxza/Z/blob/main/windows/README.md)**：**Win10 21H2 + 移动热点真机跑通**，FORWARD 抓 + NETWORK 注入，含抓包诊断。
+- **[EasyHotspot](https://github.com/RiversLee9312/EasyHotspot)**：**保留热点 + 仅关热点网卡 IPv4 转发**（`Set-NetIPInterface -Forwarding Disabled`）+ WinDivert+gVisor 自有栈，**OnePlus 13 实测**。
+- CruiseShare / Captun / mitmproxy windows.py（mitmproxy 标注 flaky/deprecated）。
+
+**关键：别停 `SharedAccess`（会连 AP+DHCP 一起拆）**，用 **`Set-NetIPInterface -Forwarding Disabled`**
+只关热点网卡的 IPv4 转发（EasyHotspot 做法）→ AP + DHCP 保留，ICS NAT 转发路径消失 →
+WinDivert 不再与 NAT 竞争。**这解决了我们「停 ICS 拆 AP」的失败根因。**
+
+**推荐方案（Windows，工程量小–中）**：
+1. **A：WinDivert `NETWORK_FORWARD` 抓 + `NETWORK` 注入本地代理**（参考 ZEEload，2–5 天跑通）
+2. **叠加 B：`Set-NetIPInterface -Forwarding Disabled` 关热点网卡转发**（半天，把 ICS NAT 移出数据路径）
+3. 过滤器限热点网段（`x.x.x.2-254`），防劫持代理自身上游成环；回程改回源地址；QUIC/UDP/443 丢弃逼回 TCP。
+
+**已排除的路径**：standalone ICS（hostednetwork 在 Win10 1703+ 废弃，新驱动不支持，**方案 D 死**）；
+TUN/clash（与网络共享死锁，Wi-Fi 7 更糟）；定制 WinDivert 驱动（需签名，不可行）；Npcap L2（只捕获）。
+
+**下一步**：综合全部子代理结果（OpenWrt vs Windows 方案）后定方向。
+
+### 同类项目研究（子代理 3）—— Captun 机制是核心答案
+
+**找到专门解决此问题的公开实现 [Captun（SinaXhpm/captun）](https://github.com/SinaXhpm/captun)**：
+
+**问题**：Windows 共享 NAT 驱动（ipnat.sys/WinNAT）会自己注入翻译后的副本，导致真实服务器回包
+把代理建立的连接 RST 掉。**Captun 实测：169/174 条连接约 250ms 后被重置**。
+
+**解法（impostor-drop）**：
+- 手机流量在 WinDivert `NETWORK_FORWARD` 层抓（`NETWORK` 层看不到转发包，已确认）。
+- WinDivert 把其它驱动注入的包标记为 **`impostor`**。开两个 **priority=3000** 句柄把 NAT 副本
+  **直接丢弃**（FORWARD 层 + NETWORK 层各一）；引擎回包用 **priority=0** 注入，碰不到丢弃句柄。
+- **加装后实测：80/80 连接正常关闭**（修好 169/174 被 RST）。
+
+```
+// FORWARD 层丢弃句柄（priority 3000，高于一切）
+"impostor and ip and ip.SrcAddr != {网关}
+    and (ip.SrcAddr in 设备子网 or ip.DstAddr < 224.0.0.0)"
+// NETWORK 层丢弃句柄
+"impostor and ip and outbound and ip.SrcAddr != {网关}
+    and (ip.DstAddr in 设备子网 or (ip.TTL != {本机TTL} and ip.DstAddr < 224.0.0.0))"
+```
+
+**其他实证项目**：
+- **[EasyHotspot](https://github.com/RiversLee9312/EasyHotspot)**：关热点网卡 IPv4 转发（`Set-NetIPInterface -Forwarding Disabled`）+ Go gVisor 栈。
+- **[wifi2socks](https://github.com/liliBestCoder/wifi2socks)**：**WinPkFilter NDIS L2 抓包 + 自写 DHCP + 自开热点（彻底不用 ICS）**——最干净、工程量最大。
+- **[CruiseShare](https://github.com/farfignugenx/CruiseShare)**：FORWARD 层归一化 TTL（Windows 防共享最小实现）。
+- **[openGSWIFI](https://github.com/StarryKira/openGSWIFI) / [UA3F](https://github.com/SunBK201/UA3F)**：OpenWrt 防检测全维度归一化（TTL/IPID/UA/NTP/DSCP/源端口）。
+
+**关键结论**：
+- **卡点直接答案 = 移植 Captun impostor-drop**（FORWARD 预 NAT 抓 + priority=3000 丢 NAT 副本 + priority=0 注入回包）。
+- **「Windows 热点 + 透明代理 + 防共享检测」全套目前还没有人做**（EasyHotspot 自己注明 campus device-limit 未验证）——
+  **防检测逻辑成熟方案全在 OpenWrt 侧，需落到代理出口——OneNetShare 的差异化价值/创新点成立**。
+
+### clash 机制研究（子代理 1）—— TUN 拓扑切换
+
+- Clash TUN 默认抓不到手机经热点流量（TUN 只改本机路由表，手机流量在 ICS NAT 层之外）。
+- **但 [clash-verge-rev #7739](https://github.com/clash-verge-rev/clash-verge-rev/issues/7739) 端到端验证**：
+  **改 ICS 拓扑为「Mihomo TUN = ICS PUBLIC（上游）→ 移动热点 = ICS PRIVATE（下游）」**，
+  手机流量能进入 Mihomo 并按规则分流（`AND,((IN-TYPE,TUN),(PROCESS-NAME-REGEX,^$)),DIRECT` 验证）。
+- 三重冲突：WinDivert forward 与 NAT 不兼容（证实）；[mihomo #3186](https://github.com/MetaCubeX/mihomo/issues/3186)（热点开→动态启用转发→自回环）；[#8916](https://github.com/clash-verge-rev/clash-verge-rev/issues/8916)（Wi-Fi 7 虚拟网卡消失）。
+- **可借鉴**：TUN 中间人分层、ICS 拓扑切换、fake-ip+DNS 劫持、**用户态改写 IP 包（TTL/IPID/UA，比 nft 灵活）**。
+- **对比**：Captun impostor-drop（子代理 3）比 TUN 拓扑切换更直接（专解 ICS 冲突）。
+
+**综合判断（当前）**：**Windows 优先**——Captun impostor-drop（解卡点，实测 80/80）+ EasyHotspot 关转发（加固）
++ 防检测逻辑从 OpenWrt 移植到代理出口（TTL/IPID/UA/NTP/IPv6 关/QUIC 逼 TCP）。**不用换 OpenWrt**（备选）。
+工程量：2–5 天跑通，1–2 周到稳定（子代理 2 评估）。
+
+### OpenWrt / iStoreOS 方案研究（子代理）—— 防共享检测明显更强
+
+**核心**：OpenWrt 上**认证与共享检测在路由器 WAN 侧以单一身份完成，透明代理在内核 netfilter（TPROXY/REDIRECT）**，
+**彻底绕开 Windows ICS full NAT + WinDivert 抓不到手机单播的卡点**。
+
+**对比（决定方向）**：
+| 维度 | Windows（Captun impostor-drop） | OpenWrt / iStoreOS |
+|---|---|---|
+| 手机流量捕获 | FORWARD 抓 + impostor-drop（可行但有坑） | **内核 netfilter TPROXY/REDIRECT，天然无旁路** |
+| 校园网认证 | 宿主机认证，手机另需处理 | **路由器 WAN 单点认证**（mentohust/minieap/drcom/go-esurfing/Portal 脚本） |
+| **防共享检测** | **弱**（手机流量特征仍暴露，难归一化） | **强**（代理加密出口 + UA3F 归一化 TTL/UA/时间戳/Desync） |
+| 现有 proxy | Windows 构建 | **hotspot-proxy-openwrt-arm64/armv5/armv7/mipsle/x64/x86 直接可用** |
+| 硬件 | 现有（不换） | x86 软路由（N100/低功耗）+ AP |
+
+**防共享检测是关键差异**：Windows 上手机流量特征（TTL/UA/时间戳）仍暴露，归一化难；
+OpenWrt 上**透明代理（加密出口）本身就在对抗 DPI/UA 检测**——LAN 侧多设备统一送进代理，
+出 WAN 是单一加密流 + UA3F 归一化 UA/TTL/时间戳，校园网看到「一台加密上网的单设备」。
+**这正是 OneNetShare 的核心价值，在 OpenWrt 上更能实现。**
+
+**OpenWrt 方案要点**：
+- 透明代理：自建 nftables/iptables TPROXY（首选，复用 Go proxy）；TPROXY 支持 UDP（QUIC），REDIRECT 不支持 UDP。
+- WAN 认证：按学校类型（锐捷→mentohust/minieap；Dr.COM→dogcom；天翼→go-esurfing；Web Portal→Portal Loginer/cron 脚本）。
+  统一用 `generate_204` 探针判断在线 + 指数退避。
+- 防共享：**UA3F**（TTL+UA+时间戳+Desync），认证域名/内网段走 DIRECT，关 DNS 重绑定保护。
+- 无线 AP：**MT7922 不做主力 AP**（3dBm 功率锁死、单频、带机少、6GHz 不可靠）——推荐**外挂成品 AP/二手硬路由**，
+  或 **MT7915/MT7916（AP 级带功放）**；Intel AX 只能当客户端。
+- 部署：主路由（推荐，全屋零配置）或旁路由（可回退）。
+- iStoreOS 更适合非专业用户（界面友好、内置无线驱动、Docker），但商店**无 OpenClash/PassWall**（需手动装 ipk）。
+
+**关键坑（防踩）**：
+1. **认证 × 透明代理死循环**：认证域名/内网段必须排除出代理（DIRECT/绕过），探针用 `allow_redirects=False` 三重校验。
+2. **DNS 重绑定保护必须关**（OpenWrt 默认开，会拒解析校园网认证内网域名→登录页打不开）。
+3. 部分学校 DPI/时间戳检测升级：单靠 TTL/UA 不够，必须依赖代理加密 + UA3F Desync。
+
+**方向判断（修正）**：**OpenWrt/iStoreOS 优先**（防共享检测是核心诉求，OpenWrt 天然更强；现有 Go proxy OpenWrt 产物可复用）；
+**Windows（Captun impostor-drop）为「不换硬件的备选」**（能解抓包卡点，但防检测弱）。
+
+### proxy 移植 OpenWrt（子代理）—— 改动点与工作量
+
+**必须用 TPROXY**（支持 TCP+UDP/QUIC）；REDIRECT 仅 TCP（UDP 拿不到原始目的，QUIC 失效）。
+
+**Go 实现 TPROXY**：
+- TCP：`net.ListenConfig.Control` + `unix.SetsockoptInt(fd, SOL_IP, IP_TRANSPARENT, 1)`；原始目的=`conn.LocalAddr()`。
+- UDP：加 `IP_RECVORIGDSTADDR`，`ReadMsgUDP` 的 OOB 解析原始目的；**回写伪装源**（`IP_TRANSPARENT`+`SO_REUSEADDR`，bind 原始目标地址）。
+- 参考：sing-box `common/redir`、`imgk/go-tproxy`、`djylb/netx/transparent`（可直接引入）。
+- 依赖：`golang.org/x/sys/unix`（不要用 syscall 常量，mipsle 交叉编译会缺）。
+
+**防火墙规则（nft/iptables）**：
+- `ip rule add fwmark 1 lookup 100` + `ip route add local default dev lo table 100`（TPROXY 必需）
+- mangle PREROUTING：`-m socket -j DIVERT`（防循环）+ 排除内网/本地 + `-i br-lan -p tcp/udp -j TPROXY --on-port <proxy> --on-ip 127.0.0.1 --tproxy-mark 0x1/0x1`
+- **必须关 flow offloading**（否则 TPROXY/TTL 被 fastpath 绕过——头号根因）
+- OpenWrt 23.05+/24.10 用 nftables（fw4），`kmod-nft-tproxy`；勿装 `iptables-zz-legacy`。
+
+**防检测（在出口统一）**：
+- TTL：WAN postrouting `ip ttl set 64`（防火墙层，别交给 ua3f 只管代理流量）。
+- UA：**OneNetShare proxy 现有 header 注入逻辑复用**（透明代理内改明文 HTTP）。
+- 封 QUIC（`udp dport 443 reject`）、关 IPv6、NTP 本地收敛。
+
+**认证（esurfing，Go 可复用 xxmod/EsurfingGo）**：**认证流量必须绕过透明代理**（否则死锁）——
+`SO_BINDTODEVICE` 绑 WAN / iptables 排除认证目标 / 未认证先关代理，配合 `generate_204` 探针 + 指数退避。
+
+**代码改动**：平台抽象（`capture` 拆 windows/linux build tag）+ Linux TPROXY listener（TCP/UDP）+ UDP 回写 + WAN 出口绑定。
+**复用**：用户态栈（gvisor）、转发、设备伪造（UA/headers）、esurfing 认证核心。
+
+**⚠️ 当前 build 目录的 OpenWrt 二进制不能直接用**（走 WinDivert 路径），**必须按 build tag 重新编译 Linux 透明分支**。
+
+**工作量**：约 **7–11 人天**（TPROXY listener 2–4 天 + 防火墙 1 天 + 认证绑定 0.5–1 天 + 防检测 0.5 天 + 调试 3–5 天）。
+**路线**：先 TCP+TPROXY+TTL+认证 → 再 UDP/QUIC → 最后防检测细化。
+
+### 无 NAT 热点研究（子代理 5）—— hostednetwork 死，但有个零成本验证
+
+- **hostednetwork standalone ICS 确实无 NAT**（子网 `192.168.173.0/24`，区别于 full ICS 的 `192.168.137.0/24`）。
+- **但 MT7922 是 WDI 驱动模型，不支持 legacy SoftAP**——`netsh wlan hostednetwork` 在 MT7922 上
+  **跑不起来**（`Hosted network supported: No`，MT7921 同族实测）。**改注册表/替换 ipnat.sys 无效**。
+  → **「hostednetwork 无 NAT」方案（方案 D）在 MT7922 上死**。需另插旧芯片 USB 网卡（RTL8812 等），但未验证。
+- **Wi-Fi Direct GO 本身无 NAT**（纯 L2），但 **Windows Mobile Hotspot = Wi-Fi Direct GO + ICS full NAT**（UI 开的热点必带 NAT）；纯 WFD GO 无 DHCP、无原生 UI。
+- **GitHub 无「hostednetwork + 透明代理」组合项目**（空白领域）。
+
+**⚠️ 零成本验证（子代理 5 建议，值得先做）**：
+> 即便 Mobile Hotspot 是 ICS NAT，**手机原始单播（src=192.168.137.x）理论上也出现在 Wi-Fi Direct
+> 虚拟适配器上**（子代理假设 NAT 发生在 WAN 侧）。**用 WinDivert 绑定「Microsoft Wi-Fi Direct Virtual
+> Adapter」（ifIdx 21）试抓**——若抓到原始单播，**不需要无 NAT 热点，直接在移动热点上做透明代理（Captun）**。
+
+**但注意**：pktmon 铁证显示手机 SYN 在宿主被 NAT（src→172.17.72.196），WinDivert（src filter）抓不到——
+**子代理 5 的「NAT 在 WAN 侧」假设可能与 pktmon 矛盾**。零成本验证 1 分钟即可定真：抓到→Captun 直接可行；
+抓不到→确认 NAT 在接口层之上，Windows 只能走 Captun impostor-drop（FORWARD 层抓 NAT 前）。
+
+### OpenWrt 构建产物代际（用户关注，2026-12-21 晚）
+
+`proxy/build/hotspot-proxy-openwrt-*`（约 **2026-12-16** 构建）vs 当前 Windows 构建
+（`dev-20261221-211550-b557ef0`，**12/21**）——**落后多次迭代**。
+
+**本地 git 核对：2026-12-16 19:00 后 dev 有 102 个 commit**——OpenWrt 产物落后 **102 代**
+（好十几代迭代，用户判断准确）。代际子代理深挖功能差异中；新功能（DHCP server、stopICS、
+DNS server、portal 204、防检测细化、认证更新等）OpenWrt 产物均缺。
+
+子代理已确认：**现有 OpenWrt 二进制走 WinDivert 路径，不能直接用**——移植需按 build tag
+重编 Linux 透明分支。**平台无关代码（proxy 转发 / esurfing 认证 / 防检测注入 / 用户态栈）
+可直接搬，Windows 特有（WinDivert / capture / stopICS / DHCP）需替换。**
+
+### WinDivert/WFP/TUN 技术研究（子代理 6）—— 最干净 Windows 方案
+
+**WinDivert 任何层都看不到 ICS NAT 之前的包**（`NETWORK_FORWARD`=post-NAT，Issue #132 铁证：
+看到 NAT 后地址 172.20.18.33，看不到客户端 192.168.100.2）——**与子代理 2/3（ZEEload/Captun
+「FORWARD 抓 pre-NAT」实证）矛盾**，需实测分辨（可能移动热点 WinNAT 交互特殊）。
+
+**唯一能拿 pre-NAT 的路径**：
+- **① 改 WinDivert weight（推荐，工程量小）**：克隆 WinDivert，`sys/windivert.c` 的 forward 层
+  `sublayer_weight` 从 `UINT16_MAX` 改成**大 UINT64**（压过 WinNAT 的 callout），重编译 `.sys`+
+  重签名 → **WinDivert 用户态 API 直接看到 pre-NAT 手机包（src=手机IP:原始端口 齐全）** →
+  用户态代理复刻 anyproxy/ZEELoad 模式：抓 SYN→改写 dst→本地代理→拨真实服务器→回程注入。
+  **驱动 0.5–1 人日 + 代理 3–7 人日**。**签名是障碍**（需 test-sign 或证书）。
+- **② 自写 WFP callout（正统）**：高 weight sublayer + `FWP_ACTION_BLOCK` + `FwpsInjectForward`/
+  `FwpsPendPacket` + 回程 `FwpsInjectNetworkReceive`。**5–15 人日**，签名/蓝屏风险。
+- **不可行**：WinDivert 任意层、TUN+路由（内置 ICS 照常 NAT）、WFP ALE 重定向（只拦本机 socket）。
+
+**与 Captun（子代理 3，实测 80/80）关系**：Captun 用「FORWARD 抓 + 丢 impostor 副本」，若实测
+确实拿不到原始 src（post-NAT），Captun 的 80/80 可能靠特殊处理；**改 WinDivert weight（①）能拿到
+完整原始五元组，最干净**——但需重签名。**优先级：先零成本验证（WinDivert 绑 ifIdx 21 试抓）→
+若不行，评估 Captun（免签名）vs 改 weight（需签名）vs OpenWrt（推荐）。**
+
 **下一步（按优先级）**：
 1. **重启 ICS 测试**（1 分钟，成本极低）：`Restart-Service SharedAccess` + 关开热点 + 手机重连。
    Fix-Hotspot 表明这类「连上无网」常是 **ICS 运行实例状态损坏**，重启可修复 NAT 表/DNS proxy。
