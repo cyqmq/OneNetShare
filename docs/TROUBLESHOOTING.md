@@ -562,3 +562,22 @@ for ($i=0; $i -lt $bytes.Length-20; $i++) {
 - [ ] **停 SharedAccess = 移动热点 AP 永久掉线**（网关 IP 持续丢失>20s，21:20 实测铁证）——**方案 A 不可行，别再试**。
 - [ ] **WinDivert 没有 LAYER_2**（它是 IP 层驱动，抓不到以太网帧）——原「方案 B：WinDivert L2」不可行。
 - [ ] **ICS NAT 半坏（SYN-ACK 不 un-NAT）可能是 ICS 实例状态损坏**：先试 `Restart-Service SharedAccess` + 关开热点，修复则无需 proxy 单播转发。
+
+---
+
+## 12. 最小验证 v1→v6（2026-12-21 23:30，回包到达路径迭代）
+
+**根因**：手机公网单播被 FORWARD 层抓（drop），用户态栈 dial 上游，但**回包到不了手机**。
+- v1（NETWORK Outbound 注入）：src=公网非本机地址**被源校验拒** → down_bytes=0。
+- v2（NETWORK Inbound 注入）：Inbound=本机接收语义，OS **不转发**到热点口 → down_bytes=0。
+- v3（TUN 写回）：captive 204 达手机（本机直接路由 OK），但 TUN 写回（转发路径）不达；
+etsh global forwarding 接口级不生效。
+- v4（+Set-NetIPInterface 转发）：转发开成功，但 TUN **虚拟接口转发不可靠** → down_bytes=0。
+- v5（FORWARD 注入 Outbound=0）：WinDivertSend 成功但 down_bytes=0 —— **对照 Captun 铁证两 bug**：
+  1. **没设 Outbound 位（bit 17）**，方向错；
+  2. **IfIdx 被 FORWARD 捕获覆盖成 WAN**（FORWARD 层 IfIdx 是 way out=WAN，非热点口）→ 回包发去公网。
+- **v6（74cde6e）**：sendInjected = **Outbound=1（bit 17）+ IfIdx=热点口（枚举）**，独立 SEND-ONLY 句柄（filter="false"），FORWARD 优先回退 NETWORK，WinDivertHelperCalcChecksums 修校验和，**不从 FORWARD 捕获学 IfIdx**。
+
+**Captun（SinaXhpm/captun）divert.rs 铁证**：FORWARD 注入用 Address::outbound（Outbound bit 17）+ 热点口 IfIdx；注入用独立 SEND-ONLY 句柄；IfIdx 只从 NETWORK inbound 学（FORWARD 是 way out）。**v6 已对齐**。
+
+**v6 判读**：down_bytes>0 + 手机上网 = 通过；仍 0 = 发 proxy.log 查 IfIdx/方向/ICS 丢弃（下一步加 impostor-drop）。
