@@ -311,27 +311,15 @@ func main() {
 			logger.Printf("Windows 栈 DNS 监听失败: %v（手机 DNS 将无应答）", err)
 		}
 
-		// 停 Windows ICS（SharedAccess）：ICS 在 WinDivert 可见层之下 NAT 手机单播
-		// （pktmon 铁证：手机 SYN 被 NAT 后 SYN-ACK 不 un-NAT 回手机 → WinDivert
-		// 抓不到手机公网包 → 手机判无网）。停止后手机单播达 WinDivert，由 proxy 转发。
+		// 不停 Windows ICS（SharedAccess）：方案 A 判死（停服务会永久拆热点 AP）。
+		// ICS 保留，照常提供 DHCP（手机拿 192.168.137.x）与 DNS 转发；手机公网
+		// 单播被 FORWARD 层 drop（不 reinject），ICS NAT 收不到 → 不会 NAT 出 WAN。
+		// 手机原始包由 proxy 用户态栈转发，无需自备 DHCP（避免与 ICS DHCP 冲突）。
 		gw := hotspotGatewayIP(cfg.TUN.HotspotSubnet)
 		if cfg.TUN.ShouldStopICS() {
-			stopWindowsICS(gw, logger)
-		}
-
-		// proxy 自备 DHCP server（ICS 停止后手机拿 IP，不再依赖 ICS DHCP）。
-		var gwIP net.IP
-		if gw != "" {
-			gwIP = net.ParseIP(gw)
-		}
-		if gwIP != nil {
-			dhcpStop, dhcpErr := deviceforge.StartDHCPServer(cfg.TUN.HotspotSubnet, gwIP, gwIP, logger)
-			if dhcpErr != nil {
-				logger.Printf("DHCP 服务器启动失败: %v（手机可能拿不到 IP）", dhcpErr)
-			} else {
-				defer dhcpStop()
-				logger.Printf("DHCP 服务器已启动（手机经 proxy 拿 IP）")
-			}
+			logger.Printf("[ics] stop_ics=true 但不停服务：停 SharedAccess 会拆热点 AP（方案 A 判死）；ICS 保留提供 DHCP")
+		} else {
+			logger.Printf("[ics] ICS 保留（提供 DHCP + DNS 转发）；手机公网包由 FORWARD 层 drop 后 proxy 转发")
 		}
 
 		// 热点网关 :80 返回 204，让 Android 连通性检测通过（否则手机连网关:80 收 RST → 判无网）。

@@ -70,15 +70,14 @@ type TUNConfig struct {
 	// 默认 192.168.137.0/24（ICS 热点默认段）。
 	HotspotSubnet string `json:"hotspot_subnet"`
 	// StopICS 停止 Windows ICS（SharedAccess），避免 ICS 在 WinDivert 可见层
-	// 之下 NAT 手机单播（pktmon 铁证：手机 SYN 被 NAT 后 SYN-ACK 不 un-NAT 回
-	// 手机，导致 WinDivert 抓不到手机公网包、手机判无网）。停后手机单播达
-	// WinDivert，由 proxy 转发；手机 IP 由 proxy 的 DHCP server 提供。
-	// 默认 true（TUN 模式下自动启用）；设为 false 回退（依赖 ICS DHCP+NAT）。
+	// 之下 NAT 手机单播。**方案 A 判死**：停服务会永久拆热点 AP（21:20 实测），
+	// 不要再停。当前方案用 FORWARD 层 drop 手机公网包（NAT 收不到，不会 NAT），
+	// ICS 保留提供 DHCP。默认 false；仅显式设 true 才停（不推荐，会拆 AP）。
 	StopICS *bool `json:"stop_ics,omitempty"`
 }
 
-// ShouldStopICS 返回是否停止 Windows ICS（默认 true，TUN 模式下）。
-func (c TUNConfig) ShouldStopICS() bool { return boolOr(c.StopICS, true) }
+// ShouldStopICS 返回是否停止 Windows ICS（默认 false——方案 A 判死，停服务拆 AP）。
+func (c TUNConfig) ShouldStopICS() bool { return boolOr(c.StopICS, false) }
 
 type DeviceForgeConfig struct {
 	Enabled  bool            `json:"enabled"`

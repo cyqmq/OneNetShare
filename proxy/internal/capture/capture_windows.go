@@ -39,7 +39,8 @@ var (
 )
 
 const (
-	layerNetwork       = 0     // WINDIVERT_LAYER_NETWORK
+	layerNetwork       = 0     // WINDIVERT_LAYER_NETWORK（本机流量）
+	layerNetworkForward = 1    // WINDIVERT_LAYER_NETWORK_FORWARD（转发流量）
 	eventNetworkPacket = 0     // WINDIVERT_EVENT_NETWORK_PACKET
 	shutdownRecv       = 0x1   // WINDIVERT_SHUTDOWN_RECV
 	addrFlagOutbound   = 1 << 17 // WINDIVERT_ADDRESS 位域：Outbound 位于 bit 17
@@ -59,11 +60,15 @@ type windivertAddress struct {
 	Reserved  [56]byte // offset 24：联合体余下部分（共 64 字节）
 }
 
-func open(filter string) (syscall.Handle, error) {
+// open 在指定层打开 WinDivert 句柄。
+// flags=0：捕获+注入（不 reinject 即拦截，阻止 OS 转发/ICS 双处理）。
+// layer=NETWORK_FORWARD 时抓转发流量（手机公网单播，pre-NAT 原始 src）；
+// layer=NETWORK 时抓本机流量（用于注入回包）。
+func open(filter string, layer uint32) (syscall.Handle, error) {
 	f := append([]byte(filter), 0) // null-terminated
 	r, _, callErr := procOpen.Call(
 		uintptr(unsafe.Pointer(&f[0])),
-		uintptr(layerNetwork),
+		uintptr(layer),
 		0, // priority
 		0, // flags：0=捕获+注入（不 reinject 即拦截，阻止 OS 转发/ICS 双处理）
 	)
@@ -207,36 +212,55 @@ func findHotspotInterface(subnet string) (uint32, net.IP) {
 
 // Start 启动 WinDivert 捕获，把手机数据包喂给 device.Feed，并把设备 egress
 // 设为 WinDivert 注入（响应直接回手机，绕开 TUN）。
-// 返回 stop 函数（先 ShutdownRecv 唤醒阻塞的 Recv，再 Close）。
+//
+// 关键：手机公网单播在 **FORWARD 层**（NETWORK_FORWARD）能抓到 pre-NAT 原始包
+// （src=192.168.137.x，零成本验证已铁证 2131/2138），NETWORK 层抓不到（现有
+// pktmon 铁证）。因此：
+//   - handle1 = FORWARD 层抓手机出向公网包，**drop 不 reinject** → ICS NAT 收不到
+//     手机包 → 不会 NAT 出 WAN（手机 SYN 不会卡 SYN_SENT）。
+//   - handle2 = NETWORK 层注入响应包（Outbound=1，src=公网IP→dst=手机），OS 按
+//     目标地址路由出热点口直接达手机（src=公网非本地地址，可过源校验；此前
+//     src=网关IP 被源校验丢弃是另一回事）。
+//   - 不停 ICS：ICS 照常提供 DHCP（手机拿 192.168.137.x）；NAT 因手机包已被
+//     FORWARD 层 drop 而无事可做。
+//   - 无需 impostor-drop：我们完全 drop 手机出向包，NAT 收不到 → 不注入 NAT 副本。
 func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error) {
 	ifIdx, gwIP := findHotspotInterface(subnet)
 	if gwIP == nil {
 		return nil, fmt.Errorf("无法确定热点网关 IP（子网 %s 无接口或无效）", subnet)
 	}
 	filter := phoneFilter(subnet, gwIP)
-	logger.Printf("capture: WinDivert 过滤=%s 热点接口索引=%d 网关=%v", filter, ifIdx, gwIP)
+	logger.Printf("capture: WinDivert FORWARD 过滤=%s 热点接口索引=%d 网关=%v", filter, ifIdx, gwIP)
 
 	// 用户态栈需要知道网关 IP：发往网关:80 的 TCP（Android captive 探测）
 	// 在本地回 204，不 dial 上游。
 	device.SetGateway(gwIP)
 
-	h, err := open(filter)
+	// handle1：FORWARD 层抓手机出向公网包（drop，不 reinject）。
+	h1, err := open(filter, layerNetworkForward)
 	if err != nil {
 		return nil, err
 	}
-	logger.Printf("capture: WinDivert 已打开，捕获手机流量 %s 喂给用户态栈", subnet)
+	// handle2：NETWORK 层注入回包（本地发送语义，不经 FORWARD，不触发再抓）。
+	h2, err := open("false", layerNetwork)
+	if err != nil {
+		closeHandle(h1)
+		return nil, fmt.Errorf("打开 NETWORK 注入句柄: %w", err)
+	}
+	logger.Printf("capture: WinDivert FORWARD 抓包 + NETWORK 注入已打开（手机流量喂用户态栈）")
 
-	var captured, injected atomic.Int64
+	var captured atomic.Int64
 	// 热点接口索引：初始为枚举值（可能 0），一旦 recv 捕获到手机包就用真实 IfIdx
 	// 自愈（Go 有时枚举不到热点接口 IP，但 WinDivert 会填正确的 IfIdx）。
 	var currentIfIdx atomic.Uint32
 	currentIfIdx.Store(ifIdx)
 
-	// 响应回包：不再用 WinDivert 注入（在 Wi-Fi Direct 热点上不达手机，
-	// src=192.168.137.1 被源校验丢弃）。用户态栈响应走默认 **TUN 写回**
-	// （writePacket → iface.Write），由 Windows IP 转发 TUN→热点口发给手机，
-	// 源=公网IP 原样、不做 NAT，绕开热点 NAT 反向丢包与注入不达两个死结。
-	logger.Printf("capture: 响应经 TUN 写回（无 WinDivert 注入）")
+	// 响应回包经 NETWORK 层注入（Outbound=1）：src=公网IP 原样、dst=手机，
+	// OS 按 dst 路由出热点口，直接达手机。不依赖 TUN 写回 + IP 转发。
+	device.SetEgress(func(pkt []byte) error {
+		return send(h2, pkt, currentIfIdx.Load())
+	})
+	logger.Printf("capture: 响应经 NETWORK 层注入（Outbound=1，src=公网→dst=手机）")
 
 	stopCh := make(chan struct{})
 	var wg sync.WaitGroup
@@ -251,7 +275,7 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 				return
 			default:
 			}
-			n, idx, err := recv(h, buf)
+			n, idx, err := recv(h1, buf)
 			if err != nil {
 				// 句柄被 Shutdown/Close 时退出；其它错误记日志后继续。
 				select {
@@ -293,7 +317,7 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 		}
 	}()
 
-	// 统计日志：每 30 秒报告捕获/注入量。
+	// 统计日志：每 30 秒报告捕获量。
 	statsStop := make(chan struct{})
 	go func() {
 		t := time.NewTicker(30 * time.Second)
@@ -303,7 +327,7 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 			case <-statsStop:
 				return
 			case <-t.C:
-				logger.Printf("capture: 已捕获 %d 包, 已注入 %d 包", captured.Load(), injected.Load())
+				logger.Printf("capture: 已捕获 %d 包（FORWARD 层）", captured.Load())
 			}
 		}
 	}()
@@ -311,8 +335,10 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 	stop := func() {
 		close(stopCh)
 		close(statsStop)
-		procShutdown.Call(uintptr(h), uintptr(shutdownRecv))
-		closeHandle(h)
+		procShutdown.Call(uintptr(h1), uintptr(shutdownRecv))
+		procShutdown.Call(uintptr(h2), uintptr(shutdownRecv))
+		closeHandle(h1)
+		closeHandle(h2)
 		wg.Wait()
 	}
 	return stop, nil
