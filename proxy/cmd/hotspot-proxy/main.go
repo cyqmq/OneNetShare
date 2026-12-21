@@ -93,8 +93,10 @@ func startCaptivePortal(gatewayIP string, logger *log.Logger) {
 // 手机，导致 WinDivert 抓不到手机公网包、手机判无网。停止后手机单播达 WinDivert，
 // 由 proxy 转发；手机 IP 由 proxy 自备 DHCP server 提供。
 //
-// 风险：移动热点（Mobile Hotspot）由 icssvc 承载，停服务可能使热点 AP 掉线
-// （网关 IP 丢失）。此时自动重启服务回退并记录警告（用户可设 stop_ics=false）。
+// 实测（21:07）：停服务后热点适配器会短暂重建，网关 IP 可能丢几秒——这是正常
+// 过渡，不是 AP 掉线。故观察 20 秒，期间网关 IP 恢复则视为 AP 重建成功。
+// 若持续 20 秒丢失（AP 真掉），只记录警告（不自动回退——回退会重启 SharedAccess
+// 让 ICS NAT 回来，掩盖问题；用户可手动重开热点，或设 stop_ics=false）。
 func stopWindowsICS(gatewayIP string, logger *log.Logger) {
 	out, err := exec.Command("sc.exe", "stop", "SharedAccess").CombinedOutput()
 	if err != nil {
@@ -102,11 +104,22 @@ func stopWindowsICS(gatewayIP string, logger *log.Logger) {
 		return
 	}
 	logger.Printf("[ics] SharedAccess 已停止（手机单播将不再被 ICS NAT，由 proxy 转发）")
-	// 等服务停止/适配器反应，再检查热点网关是否仍在（AP 是否掉线）。
-	time.Sleep(2 * time.Second)
-	if gatewayIP != "" && !hasLocalIPv4(gatewayIP) {
-		logger.Printf("[ics] 警告：热点网关 %s 丢失（热点 AP 可能掉线），重启 SharedAccess 回退", gatewayIP)
-		exec.Command("sc.exe", "start", "SharedAccess").Run()
+	if gatewayIP == "" {
+		return
+	}
+	// 观察最多 20 秒：停服务后适配器重建，网关 IP 短暂丢失后应恢复。
+	restored := false
+	for i := 0; i < 20; i++ {
+		time.Sleep(1 * time.Second)
+		if hasLocalIPv4(gatewayIP) {
+			restored = true
+			break
+		}
+	}
+	if restored {
+		logger.Printf("[ics] 热点网关 %s 已恢复（AP 重建完成，手机单播达 WinDivert）", gatewayIP)
+	} else {
+		logger.Printf("[ics] 警告：热点网关 %s 持续 20 秒丢失（热点 AP 可能掉线），请手动重开热点或设 stop_ics=false", gatewayIP)
 	}
 }
 

@@ -95,15 +95,24 @@ func StartDHCPServer(subnetCIDR string, gateway, dns net.IP, logger *log.Logger)
 		nextIP:   poolLow,
 	}
 
-	// 绑定到网关 IP:67，使回包源 IP=网关（手机 DHCP 客户端接受服务器地址）。
-	addr := &net.UDPAddr{IP: gw, Port: dhcpPortServer}
-	conn, err := net.ListenUDP("udp", addr)
-	if err != nil {
-		// 网关 IP 可能不可绑定（Wi-Fi Direct 枚举问题），退化为 0.0.0.0:67。
-		addr = &net.UDPAddr{IP: net.IPv4zero, Port: dhcpPortServer}
-		conn, err = net.ListenUDP("udp", addr)
-		if err != nil {
-			return nil, fmt.Errorf("监听 DHCP %s:%d 失败: %w", gw, dhcpPortServer, err)
+	// 优先绑定网关 IP:67，使回包源 IP=网关（手机 DHCP 客户端接受服务器地址）。
+	// 停 ICS 后热点适配器重建，网关 IP 可能短暂丢失；轮询等待恢复（最多 20s）
+	// 再绑定，避免回包源 IP 变成上游 IP（手机丢弃）或干扰上游 DHCP。
+	var conn *net.UDPConn
+	var lastErr error
+	for i := 0; i < 20; i++ {
+		conn, lastErr = net.ListenUDP("udp", &net.UDPAddr{IP: gw, Port: dhcpPortServer})
+		if lastErr == nil {
+			break
+		}
+		time.Sleep(1 * time.Second)
+	}
+	if conn == nil {
+		// 网关 IP 不可绑定（AP 掉/枚举问题）：退化 0.0.0.0:67。此时回包源 IP
+		// 可能非网关，但 option 54 已设网关；且 MAC 过滤避免应答上游接口。
+		conn, lastErr = net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4zero, Port: dhcpPortServer})
+		if lastErr != nil {
+			return nil, fmt.Errorf("监听 DHCP %s:%d 失败: %w", gw, dhcpPortServer, lastErr)
 		}
 	}
 	s.conn = conn
@@ -138,6 +147,14 @@ func (s *dhcpServer) handlePacket(raddr *net.UDPAddr, pkt []byte) {
 	flags := binary.BigEndian.Uint16(pkt[10:12])
 	chaddr := pkt[28:44]
 	clientMAC := macString(chaddr[:6])
+
+	// 忽略宿主自身接口的 DHCP（以太网续租、vEthernet 等），避免 proxy DHCP
+	// server 应答上游接口、干扰校园网 DHCP。实测：绑定退化到 0.0.0.0:67 时
+	// 收到以太网（MAC b0:25:aa:84:00:10）的 DISCOVER，必须过滤。
+	if isLocalMAC(chaddr[:6]) {
+		s.logger.Printf("[dhcp] 忽略本地接口 DHCP 请求（chaddr=%s）", clientMAC)
+		return
+	}
 
 	msgType, requestedIP := parseDHCPOptions(pkt[240:])
 	s.logger.Printf("[dhcp] %s %s xid=%08x flags=%04x requested=%s",
@@ -325,6 +342,34 @@ func macString(b []byte) string {
 		return ""
 	}
 	return fmt.Sprintf("%02x:%02x:%02x:%02x:%02x:%02x", b[0], b[1], b[2], b[3], b[4], b[5])
+}
+
+// isLocalMAC 判断 MAC 是否属于宿主任一本地接口（以太网、vEthernet、热点等）。
+// DHCP server 用它过滤宿主自身接口的续租/广播请求，只应答手机等外部客户端。
+func isLocalMAC(mac []byte) bool {
+	if len(mac) < 6 {
+		return false
+	}
+	ifs, err := net.Interfaces()
+	if err != nil {
+		return false
+	}
+	for _, ifc := range ifs {
+		if len(ifc.HardwareAddr) != 6 {
+			continue
+		}
+		equal := true
+		for i := 0; i < 6; i++ {
+			if ifc.HardwareAddr[i] != mac[i] {
+				equal = false
+				break
+			}
+		}
+		if equal {
+			return true
+		}
+	}
+	return false
 }
 
 func dhcpTypeName(t byte) string {

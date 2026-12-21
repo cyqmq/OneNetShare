@@ -172,6 +172,43 @@ Restart-Service SharedAccess -Force
 - **DHCP server 绑定 gateway:67 可能失败**（Wi-Fi Direct 枚举问题），已做退化到 0.0.0.0:67。
 - 手机拿新 IP 后，`SetGateway`/`HotspotSubnet` 等需对得上。
 
+### 方案 A 首次实测（21:07，dev-20261221-194646-1f53199）—— 发现问题与修复
+
+用户部署后导出诊断（`OneNetShare-diagnostics.txt` + `probe.log`，21:08）：
+
+**启动序列（probe.log）**：
+```
+21:07:32 [ics] SharedAccess 已停止                    ← 停 ICS 成功 ✓
+21:07:34 [ics] 警告：热点网关 192.168.137.1 丢失 → 重启 SharedAccess 回退  ← ❌ 误触发
+21:07:34 [dhcp] 服务器已启动 192.168.137.1:67
+21:07:49 [dhcp] TYPE0 00:ab:00:00:00:00 ...           ← 手机 DHCP 解析失败
+21:08:19 [dhcp] DISCOVER b0:25:aa:84:00:10 requested=172.17.72.196  ← ❌ 以太网 DHCP 被应答
+```
+诊断（21:08:26）：`SharedAccess RUNNING`（回退重启了）、`手机查询=0`、`conns=0`。
+
+**两个 bug**：
+1. **回退误触发**：停 ICS 后热点适配器**短暂重建**（网关 IP 丢 2 秒），`hasLocalIPv4` 立即检测到丢失
+   → 误判 AP 掉 → 重启 SharedAccess → **ICS NAT 又回来** → 单播又被 NAT → `conns=0`（回到原点）。
+   **网关 IP 只是短暂丢失（AP 重建过渡），不是永久掉**——回退反而破坏了方案 A。
+2. **DHCP server 干扰上游**：绑 `gw:67` 失败（网关 IP 丢失期）→ 退化 `0.0.0.0:67`
+   → 收到**宿主以太网**（MAC `b0:25:aa:84:00:10`）的 DHCP 续租 → 应答上游接口（危险）。
+   且 `0.0.0.0:67` 回包源 IP 可能是上游 IP（非网关），手机可能丢弃。
+
+**修复（commit 进行中）**：
+1. **回退改 20 秒观察**：停 ICS 后观察 20 秒，网关 IP 恢复→AP 重建成功；持续丢失→**仅警告**
+   （不自动回退，避免掩盖 AP 掉 + 让 ICS NAT 回来）。用户可手动重开热点或 `stop_ics=false`。
+2. **DHCP MAC 过滤**：`isLocalMAC(chaddr)` 忽略宿主任一接口的 DHCP（以太网续租等），
+   只应答手机等外部客户端。
+3. **DHCP 绑定轮询**：绑 `gw:67` 失败时**轮询 20 秒**等网关 IP 恢复再绑（源 IP=网关），
+   最后才退化 `0.0.0.0:67`（配合 MAC 过滤安全）。
+
+**关键待验（下次部署看）**：停 ICS（**不回退**）后——
+- 网关 IP 是否**几秒内自然恢复**（AP 由 icssvc 保持，仅短暂重建）？
+- 手机是否重连 + 走 proxy DHCP 拿 IP？
+- **`[tun] conns>0`**（单播达 WinDivert = 方案 A 成功标志）？
+
+**若网关 IP 持续丢失（AP 真掉）**→ 方案 A 死，转方案 B（LAYER_2）。
+
 ## 8. 备选方案（B：WinDivert LAYER_2）—— 若 A 的 AP 掉线则考虑
 
 - 用 WinDivert **LAYER_2** 抓手机单播（在 ICS NAT 之前），解析以太网帧喂 TUN
@@ -257,3 +294,7 @@ for ($i=0; $i -lt $bytes.Length-20; $i++) {
 - [ ] **204 是必要非充分**：探测目标须公网 IP，`use_https=1` 时 HTTPS 失败→PARTIAL 不算验证。
 - [ ] **adb 只能诊断**，产品不能依赖用户开 adb。
 - [ ] **设代理方案已死**（HTTP 承载不了 UDP + Android 设代理禁 QUIC），不要再试。
+- [ ] **停 ICS 后网关 IP 短暂丢失是正常过渡**（AP 重建），不是永久掉线——回退阈值要 ≥20 秒，别用 2 秒误判。
+- [ ] **DHCP server 绑 `0.0.0.0:67` 会收上游以太网 DHCP**：必须 `isLocalMAC` 过滤本地接口 MAC。
+- [ ] **DHCP 回包源 IP 必须=网关**（手机认 option 54 也看源 IP）：优先绑 `gw:67`，轮询等网关 IP 恢复。
+- [ ] **停 ICS 后若网关 IP 持续丢失（>20s）** = AP 真掉 → 方案 A 死，转方案 B（LAYER_2），别硬试。
