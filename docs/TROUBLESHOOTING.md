@@ -428,6 +428,42 @@ DNS server、portal 204、防检测细化、认证更新等）OpenWrt 产物均�
 完整原始五元组，最干净**——但需重签名。**优先级：先零成本验证（WinDivert 绑 ifIdx 21 试抓）→
 若不行，评估 Captun（免签名）vs 改 weight（需签名）vs OpenWrt（推荐）。**
 
+### ⭐ 零成本验证结果（2026-12-21 22:2x）—— 决定性：**pre-NAT 可抓，Captun 可行**
+
+**工具**：`proxy/cmd/windivert-probe`（WinDivert FORWARD + NETWORK 层对比抓手机单播）。
+**实测**（宿主 60 秒，手机产生公网流量）：
+
+```
+[FORWARD/src] 192.168.137.169:59080 -> 180.153.201.124:80 TCP SYN ifIdx=17   ← 手机原始 src！
+[FORWARD/src] 192.168.137.169:36464 -> 120.232.71.42:443 TCP SYN ifIdx=17
+[FORWARD/src] 192.168.137.169:11401 -> 114.114.114.114:53 UDP ifIdx=17
+[NETWORK/src] 192.168.137.169:31755 -> 192.168.137.1:53 UDP ifIdx=21        ← 只有 DNS/组播
+```
+
+**统计**：60 秒内 `FORWARD/src` 2138 条，其中 **2131 条 src=192.168.137.169（手机原始），0 条 src=172.17.x（NAT 后）**。
+
+**结论（铁证）**：
+1. **WinDivert `NETWORK_FORWARD` 层能抓到手机 pre-NAT 原始单播**（src=192.168.137.169，dst=公网）
+   ——**子代理 2/3（ZEEload/Captun）正确，子代理 6（Issue #132 post-NAT）在此场景不适用**
+   （移动热点 WinNAT 的 FORWARD 抓包点在 NAT 之前）。
+2. **NETWORK 层只抓 DNS:53（→网关）和组播，抓不到公网单播**——印证现有 `capture_windows.go`
+   用 NETWORK 层失败的根本原因（pktmon 铁证一致：NAT 发生在 FORWARD 之后、WAN 出口之前）。
+3. **手机实际热点接口 ifIdx=17**（不是 21）；过滤用 src∈子网不依赖 ifIdx，故抓到。
+
+**→ 方向定案：Windows Captun / ZEEload 方案（FORWARD 抓 + NETWORK 注入 + impostor-drop）直接可行**，
+免签名、免驱动重编译、免 OpenWrt 硬件。**OpenWrt 降为备选**（防检测更强，但需额外硬件）。
+
+**实现要点（下一阶段）**：
+- `capture_windows.go` 改 **双句柄**：`handle1` = FORWARD 层抓手机 src∈子网（drop，不 reinject）；
+  `handle2` = NETWORK 层注入改写副本到本机代理端口。
+- 加 **impostor-drop**（Captun 实证）：priority=3000 两个句柄丢弃 NAT 注入副本
+  （FORWARD + NETWORK），引擎回包 priority=0 注入，80/80 连接正常关闭（修 169/174 RST）。
+- 防检测（TTL/UA/headers）在代理出口注入（现有代码逻辑直接复用）。
+- **可选叠加**：`Set-NetIPInterface -Forwarding Disabled`（热点网卡，EasyHotspot 做法）——但
+  Captun 方案已实测可行（NAT 照跑），非必需；**绝不停 SharedAccess**（拆 AP，已判死）。
+
+**下一步**：实现双句柄 + impostor-drop → 构建 x64/x86 → push → 发布 dev → 宿主 35323 实测。
+
 **下一步（按优先级）**：
 1. **重启 ICS 测试**（1 分钟，成本极低）：`Restart-Service SharedAccess` + 关开热点 + 手机重连。
    Fix-Hotspot 表明这类「连上无网」常是 **ICS 运行实例状态损坏**，重启可修复 NAT 表/DNS proxy。
