@@ -94,11 +94,16 @@ func recv(h syscall.Handle, buf []byte) (int, uint32, error) {
 	return int(recvLen), addr.IfIdx, nil
 }
 
-// send 把响应包作为 outbound 注入热点接口。Outbound=1 时 OS 把它当作本地发送，
-// 按目标地址（手机 192.168.137.x）路由出热点接口，无需 TUN→热点转发。
+// send 把响应包作为 **Inbound（Outbound=0）** 注入：模拟「公网→手机」的网络接收，
+// src=公网IP（非本地地址）、dst=手机。OS 按目标地址路由（IP 转发开启）转发出热点口
+// 直接到手机，不依赖 TUN→热点转发。
+//
+// 注意：不能 Outbound=1（本地发送），src=公网非本机地址会被源校验拒绝（此前
+// src=192.168.137.1 注入不达即此）。Inbound 注入走转发路径，src=公网不在过滤
+// 子网内，不会被 FORWARD 句柄再抓。
 func send(h syscall.Handle, pkt []byte, ifIdx uint32) error {
 	var addr windivertAddress
-	addr.Flags = uint32(layerNetwork) | (uint32(eventNetworkPacket) << 8) | addrFlagOutbound
+	addr.Flags = uint32(layerNetwork) | (uint32(eventNetworkPacket) << 8) // Outbound=0 → Inbound
 	addr.IfIdx = ifIdx
 	var sentLen uint32
 	r, _, callErr := procSend.Call(
@@ -255,12 +260,20 @@ func Start(device *tun.Device, subnet string, logger *log.Logger) (func(), error
 	var currentIfIdx atomic.Uint32
 	currentIfIdx.Store(ifIdx)
 
-	// 响应回包经 NETWORK 层注入（Outbound=1）：src=公网IP 原样、dst=手机，
-	// OS 按 dst 路由出热点口，直接达手机。不依赖 TUN 写回 + IP 转发。
+	// 响应回包经 NETWORK 层注入（Inbound，Outbound=0）：src=公网IP 原样、dst=手机，
+	// OS 按 dst 路由（IP 转发开启）转发出热点口直接达手机。不依赖 TUN 写回。
+	// 注意：Outbound=1 注入 src=公网（非本机地址）会被源校验拒绝（之前实测 src=
+	// 192.168.137.1 注入不达即此），故用 Inbound 模拟网络接收。
+	var lastInjErr time.Time
 	device.SetEgress(func(pkt []byte) error {
-		return send(h2, pkt, currentIfIdx.Load())
+		err := send(h2, pkt, currentIfIdx.Load())
+		if err != nil && time.Since(lastInjErr) > 5*time.Second {
+			lastInjErr = time.Now()
+			logger.Printf("capture: 注入回包失败: %v", err)
+		}
+		return err
 	})
-	logger.Printf("capture: 响应经 NETWORK 层注入（Outbound=1，src=公网→dst=手机）")
+	logger.Printf("capture: 响应经 NETWORK 层注入（Inbound，src=公网→dst=手机）")
 
 	stopCh := make(chan struct{})
 	var wg sync.WaitGroup
