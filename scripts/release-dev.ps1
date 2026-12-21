@@ -46,9 +46,11 @@ foreach ($t in @(@{a="amd64";s="x64"}, @{a="386";s="x86"})) {
     Remove-Item Env:GOARM -ErrorAction SilentlyContinue
     Write-Host "== build proxy $($t.s) =="
     & go -C $proxy build -o (Join-Path $goBuildDir "hotspot-proxy-win-$($t.s).exe") "./cmd/hotspot-proxy"
-    if ($LASTEXITCODE -ne 0) { throw "go build proxy $($t.s) failed" }
+    if ($LASTEXITCODE -ne 0) { throw "go build proxy $($t.s) failed (exit $LASTEXITCODE)" }
+    if (-not (Test-Path (Join-Path $goBuildDir "hotspot-proxy-win-$($t.s).exe"))) { throw "go build proxy $($t.s) reported success but no output file" }
     & go -C $proxy build -o (Join-Path $goBuildDir "hotspot-auth-test-win-$($t.s).exe") "./cmd/hotspot-auth-test"
-    if ($LASTEXITCODE -ne 0) { throw "go build auth-test $($t.s) failed" }
+    if ($LASTEXITCODE -ne 0) { throw "go build auth-test $($t.s) failed (exit $LASTEXITCODE)" }
+    if (-not (Test-Path (Join-Path $goBuildDir "hotspot-auth-test-win-$($t.s).exe"))) { throw "go build auth-test $($t.s) reported success but no output file" }
 }
 Remove-Item Env:GOOS,Env:GOARCH -ErrorAction SilentlyContinue
 
