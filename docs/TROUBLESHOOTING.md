@@ -581,3 +581,41 @@ etsh global forwarding 接口级不生效。
 **Captun（SinaXhpm/captun）divert.rs 铁证**：FORWARD 注入用 Address::outbound（Outbound bit 17）+ 热点口 IfIdx；注入用独立 SEND-ONLY 句柄；IfIdx 只从 NETWORK inbound 学（FORWARD 是 way out）。**v6 已对齐**。
 
 **v6 判读**：down_bytes>0 + 手机上网 = 通过；仍 0 = 发 proxy.log 查 IfIdx/方向/ICS 丢弃（下一步加 impostor-drop）。
+
+### 12.1 v6.1（93fd019）—— 决定性：FORWARD 注入成功但被 ICS 丢
+
+v6.1 加独立 FORWARD 失败日志 + 首次成功注入日志。实测（01:17）：`FORWARD 注入成功
+#1/#2/#3（IfIdx=21，len=44）`、`FORWARD 捕获 IfIdx=17（way out=WAN）`、dial_ok=92、
+captive 204 达手机，但 **down_bytes=0** → **FORWARD 注入成功但包被 ICS 坏掉的反向
+NAT 丢弃**。
+
+**决定性洞察**：captive 204（src=192.168.137.1 本机地址）达手机 = 本机直发不经转发
+路径；注入回包（src=公网非本机）必须走转发路径 → 被 ICS 反向 NAT 丢。这解释 v1-v6
+全败。WinDivert DLL 46KB=1.x 无 LAYER_2（2.x 才有）→ L2 注入排除。
+
+### 12.2 v6.2（baa40ef）→ v6.3（21babe3）—— 照搬 EasyHotspot「绕过 ICS」三件套
+
+子代理源码级分析（`EasyHotspot-reuse-report.md`，winspot EXPERIMENTS.md / Captun
+ARCHITECTURE.md / windivert.h 铁证）：
+
+- **只有 EasyHotspot「绕过 ICS」路线适配我们**：winspot-proxy-cli/Captun/CruiseShare/
+  mihomo 都**依赖 ICS 反向 NAT 正常**，我们 ICS 坏 → 必失败，弃用。
+- **0x10 = WINDIVERT_FLAG_NO_INSTALL**（标准 flag）；0x12=DROP，0x18=SEND_ONLY。
+- **addr[10]=0xe2** = Outbound(bit17) + IP/TCP/UDP 校验和有效(bit21/22/23) = 32 位
+  Flags **0xE20000**（v6 只设 Outbound，缺校验和位，驱动可能重算/拒）。
+
+**v6.2 改动**：回包注入 FORWARD→**NETWORK 层**（layer=0，Outbound=1，**IfIdx=0** 按
+dst 路由，本地投递 L2 绕过 ICS）；热点口转发启用→**禁用**（`Set-NetIPInterface
+-InterfaceIndex <热点口> -Forwarding Disabled`，只禁热点口，ICS 保留 DHCP）。
+
+**v6.3 改动**（补 P0-2 关键块）：
+1. **抓包 FORWARD→NETWORK-INBOUND**（filter 加 `and inbound` + 组播排除
+   `ip.DstAddr<224.0.0.0`，WinDivert 语法严禁 `not(...)`），消费不 reinject（flags=0
+   =drop）→ ICS 拿不到原包（无 impostor 泄漏）。禁转发后 FORWARD 层抓不到手机包。
+2. `sendInjected` Flags=layer|**0xE20000**（Outbound+三校验和位），CalcChecksums 传
+   addr 大小。
+3. main.go 退出时恢复热点口转发（defer，防测试迭代后手机断网）。
+
+**v6.3 判读**：`NETWORK-INBOUND 捕获 IfIdx=21` + `NETWORK 层注入成功` + **down_bytes
+增长** + 手机上网 = ✅ 通过；`已捕获 0 包` = 需换 ndisapi-go（WinPkFilter NDIS L2，
+`FilterActionBlock` 消费，子代理 B 方案）；注入成功但 down_bytes=0 = 查 addr 位/源校验。
