@@ -636,3 +636,27 @@ ICS/NAT, which can absorb forwarded traffic before WinDivert's forward layer`。
   `NewQueuedMultiInterfacePacketFilter`，`FilterActionBlock` 消费，解析
   Ethernet/802.11 MSDU + LLC/SNAP）。需装 WinPkFilter 驱动。
 - 回包注入保留 v6.3 的 NETWORK 层 + 0xE20000 + IfIdx=0（EasyHotspot 铁证，已就位）。
+
+### 12.4 根因引擎修正（12/22 子代理研究）：WinNAT 不是 ICS（重大）
+
+现代 Win11 移动热点的 NAT 引擎是 **`winnat.sys`（WinNAT 内核驱动）**，不是
+`SharedAccess`（两者互斥）。v6.3「禁转发后 WinDivert 抓不到包」真正原因 = **WinNAT 在
+WFP FORWARD 层之前就完成 SNAT 并注入**；坏的是 **WinNAT 动态会话表反向 un-NAT**
+（`Get-NetNatSession`）。`Add-NetNatStaticMapping` 是 DNAT 入站，救不了出向回包
+un-NAT——排除。最佳方向 = **避开/修复 WAN NAT**，不是抓包重注入。
+
+**零成本兜底**：重启 WinNAT（`net stop winnat; net start winnat` 重建会话表；绝不动
+sharedaccess——21:20 已证会拆 AP）。若修好则手机直连即上网，无需透明代理。
+
+**免驱动抓包备选（A）**：系统内置 ETW `Microsoft-Windows-NDIS-PacketCapture` +
+`github.com/tekert/goetw` 实时消费（EasyHotspot 的 Go 版，免装驱动）。PowerShell 建
+会话（内置）→ goetw FromTraces attach → DecodeNDIS（802.11 MSDU/以太→IPv4）→ 喂栈 +
+20ms FLUSH。⚠️ GPL-3.0（闭源商用走裸 syscall 备选）。排除 WFP NDIS（需内核 callout）、
+pktmon（非实时）、ndisapi-go（需装驱动）。
+
+**OpenWrt 备选（C）**：iStoreOS x86_64 VM 旁路由（~40-60min，不刷机）+ 现成防检测
+（nftables TTL + zapret + OpenClash/redsocks + nft 丢 UDP443）。坑：22.03+ 用 nft
+（iptables TTL 不生效）；旁路由 DHCP 必须关；手机关 IPv6。
+
+**下一步（零成本优先）**：① 重启 WinNAT（host 35323）→ 手机直连测；② 不行 →
+New-NetNat 重建（Tailscale-WiFi-Bridge.ps1 思路）；③ 都不行 → A（ETW/goetw）或 C。
