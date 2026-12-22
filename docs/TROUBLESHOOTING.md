@@ -619,3 +619,20 @@ dst 路由，本地投递 L2 绕过 ICS）；热点口转发启用→**禁用**�
 **v6.3 判读**：`NETWORK-INBOUND 捕获 IfIdx=21` + `NETWORK 层注入成功` + **down_bytes
 增长** + 手机上网 = ✅ 通过；`已捕获 0 包` = 需换 ndisapi-go（WinPkFilter NDIS L2，
 `FilterActionBlock` 消费，子代理 B 方案）；注入成功但 down_bytes=0 = 查 addr 位/源校验。
+
+### 12.3 v6.3 实测（12/22 15:51）—— NETWORK-INBOUND 抓包 0 包，子代理风险 1 实锤
+
+**结果**：`已捕获 0 包`、conns=0、dial_ok=0、down_bytes=0。captive 204 达手机
+（client=192.168.137.169:60492），`已禁用热点口 IPv4 转发`（ifIdx=24）。
+
+**诊断**：禁用热点口转发后手机公网单播**不再走 WinDivert 可见路径**（FORWARD 饿死，
+NETWORK-INBOUND 也 0 包）→ **ICS 在 WinDivert 之前（NDIS/物理层）处理/吸收手机包**，
+正是 EasyHotspot 注释：`NDIS receives the client's original packets before
+ICS/NAT, which can absorb forwarded traffic before WinDivert's forward layer`。
+
+**唯一铁证路线 = EasyHotspot：NDIS 物理层抓包（ICS 之前）+ 禁转发 + NETWORK 注入**。
+- pktmon（root cause 已证）与 EasyHotspot ETW/NDIS 都能在 ICS 之前抓到手机包。
+- Go 实现 = **`github.com/wiresock/ndisapi-go`**（WinPkFilter NDIS L2，
+  `NewQueuedMultiInterfacePacketFilter`，`FilterActionBlock` 消费，解析
+  Ethernet/802.11 MSDU + LLC/SNAP）。需装 WinPkFilter 驱动。
+- 回包注入保留 v6.3 的 NETWORK 层 + 0xE20000 + IfIdx=0（EasyHotspot 铁证，已就位）。
