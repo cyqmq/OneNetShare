@@ -27,8 +27,11 @@
 - 钩子：`postinst`（注册 fw3 include + 重载防火墙 + 重启服务 + 清 LuCI 缓存）、
   `prerm`（停服务）、`postrm`（删 include 段 + 清 iptables 链 + 删配置/日志 + 重载防火墙）
 
-依赖：`libc, iptables, iptables-mod-ipopt`
-（`iptables-mod-ipopt` 提供 TTL target，TTL 归一化必需；fw3 系统默认已装 iptables）。
+依赖：仅 `libc`（fw3 系统默认已装 iptables）。
+`iptables-mod-ipopt`（提供 TTL target）改为**可选推荐**：很多 21.02/QSDK 定制固件的软件源里没有
+这个内核模块包，若写成硬依赖 opkg 会直接拒装（报 `cannot find dependency iptables-mod-ipopt`
+和误导性的 `incompatible with the architectures configured`）。装得上就装，装不上不影响包本体安装，
+仅 TTL 归一化一项失效（健康检查 `ipt_ttl` 会 WARN）。
 
 ---
 
@@ -38,24 +41,20 @@
 # 电脑 → 路由器
 scp oneshare-proxy_1.0.0-r4_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk root@192.168.x.1:/tmp/
 
-# 路由器上（先确保软件源可访问；只需要装 iptables-mod-ipopt 这个内核模块包）
-opkg update
-opkg install iptables-mod-ipopt          # 若已装会提示 already installed；离线时跳过，见下
+# 路由器上：直接装包本体（硬依赖只有 libc）
 opkg install /tmp/oneshare-proxy_1.0.0-r4_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk
+
+# 可选：若软件源可用，再补装 TTL target 模块（让 TTL 归一化生效）
+opkg update && opkg install iptables-mod-ipopt
+/etc/init.d/oneshare restart
 ```
 
-如果 `opkg install iptables-mod-ipopt` 因内核版本/源不匹配失败（QSDK 定制内核常见），
-包本体仍可安装（TTL 一项会 WARN，UA/headers/DNS/QUIC/IPv6/透明代理仍生效）：
-
-```sh
-opkg install --force-depends /tmp/oneshare-proxy_1.0.0-r4_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk
-```
-
-如果提示架构不匹配（`opkg print-architecture` 查看本机实际架构）：
-
-```sh
-opkg install --force-architecture --force-depends /tmp/oneshare-proxy_1.0.0-r4_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk
-```
+- `iptables-mod-ipopt` 装不上（QSDK 定制内核/源里没有，常见）不影响包本体：
+  TTL 一项会 WARN，UA/headers/DNS/QUIC/IPv6/透明代理仍生效。装好 ipopt 后
+  `/etc/init.d/oneshare restart`（或防火墙 reload）会自动补齐 TTL 规则。
+- 如确遇架构不匹配（`opkg print-architecture` 查看本机实际架构，AX3000 应为
+  `arm_cortex-a7_neon-vfpv4`），可强制安装：
+  `opkg install --force-architecture /tmp/oneshare-proxy_1.0.0-r4_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk`。
 
 安装后 `postinst` 会自动：写 `/etc/config/firewall` 的 `firewall.oneshare` include 段
 → 重载防火墙 → 启动服务 → 清 LuCI 缓存。

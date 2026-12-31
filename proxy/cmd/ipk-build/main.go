@@ -12,7 +12,9 @@
 //   - nft（默认）：OpenWrt 22.03+ / iStoreOS 25.x（fw4 + nftables），携带 /etc/nftables.d/*.nft，
 //     依赖 nftables, ip-full, luci-compat。
 //   - iptables：OpenWrt 21.02（fw3 + iptables，如 Redmi AX3000 ipq50xx/arm），携带
-//     /etc/oneshare/oneshare-iptables.sh，不装 nft 文件，依赖 iptables, iptables-mod-ipopt。
+//     /etc/oneshare/oneshare-iptables.sh，不装 nft 文件，只硬依赖 libc。
+//     iptables-mod-ipopt（TTL 归一化）改为可选推荐：很多 21.02/定制固件源里没有该包，
+//     若写进 Depends 会导致 opkg 直接拒装；缺失时仍可安装，仅 TTL 项 WARN。
 package main
 
 import (
@@ -43,7 +45,9 @@ func main() {
 	useIPT := *variant == "iptables"
 	if *depends == "" {
 		if useIPT {
-			*depends = "libc, iptables, iptables-mod-ipopt"
+			// 不硬依赖 iptables-mod-ipopt：固件软件源缺该包时 opkg 会以
+			// "cannot find dependency ... / incompatible with the architectures" 拒装。
+			*depends = "libc"
 		} else {
 			*depends = "libc, nftables, ip-full, luci-compat"
 		}
