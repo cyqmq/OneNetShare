@@ -143,33 +143,45 @@ func runHealthCheck(configPath string) string {
 	// --- 7. 系统级检查（仅 Linux/OpenWrt）---
 	if runtime.GOOS == "linux" {
 		// nft 重定向规则
+		rsAll := ""
 		if out, err := exec.Command("nft", "list", "ruleset").CombinedOutput(); err == nil {
 			rs := string(out)
+			rsAll = rs
 			if strings.Contains(rs, "oneshare_redirect") {
 				add("nft_redirect", "PASS", "oneshare_redirect 规则存在")
 			} else {
-				add("nft_redirect", "WARN", "未找到 oneshare_redirect（未加载 redirect.nft？）")
+				add("nft_redirect", "WARN", "未找到 oneshare_redirect（未加载 redirect.nft 或 fw4 include 失败）")
 			}
-			if strings.Contains(rs, "ttl_norm") || strings.Contains(rs, "ip ttl set") {
+			if strings.Contains(rs, "oneshare_ttl") || strings.Contains(rs, "ttl_norm") || strings.Contains(rs, "ip ttl set") {
 				add("nft_ttl", "PASS", "TTL 归一化规则存在")
 			} else {
 				add("nft_ttl", "WARN", "未见 TTL 归一化规则（防共享检测缺 TTL）")
 			}
-			if strings.Contains(rs, "quic2tcp") || strings.Contains(rs, "udp dport 443") {
+			if strings.Contains(rs, "oneshare_quic") || strings.Contains(rs, "quic2tcp") || strings.Contains(rs, "udp dport 443") {
 				add("nft_quic", "PASS", "QUIC 逼 TCP 规则存在")
 			} else {
 				add("nft_quic", "WARN", "未见 QUIC 逼 TCP 规则")
 			}
+			// fw4 include 失败排查：/etc/nftables.d/*.nft 里不能出现 table 定义
+			if out2, err2 := exec.Command("sh", "-c", "grep -lE '^[[:space:]]*table[[:space:]]' /etc/nftables.d/*.nft 2>/dev/null").CombinedOutput(); err2 == nil && len(strings.TrimSpace(string(out2))) > 0 {
+				add("nft_include", "WARN", "这些 include 文件含 table 定义会导致 fw4 失败: "+strings.ReplaceAll(strings.TrimSpace(string(out2)), "\n", " "))
+			} else {
+				add("nft_include", "PASS", "nftables.d include 语法检查通过")
+			}
 		} else {
-			add("nft_ruleset", "WARN", "无法读取 nft ruleset（nft 未装/权限不足？）")
+			add("nft_ruleset", "WARN", "无法读取 nft ruleset（nft 未装/权限不足？）或 fw4 加载失败")
 		}
-		// IPv6 转发
+		// IPv6 转发（nft 丢弃算通过）
 		if b, err := os.ReadFile("/proc/sys/net/ipv6/conf/all/forwarding"); err == nil {
 			v := strings.TrimSpace(string(b))
-			if v == "0" {
+			v6Drop := strings.Contains(rsAll, "meta nfproto ipv6 drop") || strings.Contains(rsAll, "oneshare_nov6")
+			switch {
+			case v == "0":
 				add("ipv6_forward", "PASS", "已关（防绕过旁路由直连）")
-			} else {
-				add("ipv6_forward", "WARN", "IPv6 转发=1（可能绕过旁路由直连）")
+			case v6Drop:
+				add("ipv6_forward", "PASS", "IPv6 转发=1 但已被 nft 丢弃（oneshare_nov6）")
+			default:
+				add("ipv6_forward", "WARN", "IPv6 转发=1 且未被 nft 丢弃（可能绕过旁路由直连）")
 			}
 		}
 	} else {

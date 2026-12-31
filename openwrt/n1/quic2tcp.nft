@@ -1,12 +1,14 @@
-# OneNetShare QUIC 逼 TCP（N1 单口旁路由，br-lan）
-# 丢弃 UDP 443，迫使客户端退到 TCP 443（proxy 透明拦截 + 防检测）。
-table inet oneshare_quic {
-    chain forward {
-        type filter hook forward priority filter; policy accept;
-        oif "br-lan" udp dport 443 drop
-    }
-    chain output {
-        type filter hook output priority filter; policy accept;
-        oif "br-lan" udp dport 443 drop
-    }
+# OneNetShare 过滤守卫（fw4 include：只能写 chain 定义，不能写 table）
+# 1. oneshare_quic：丢弃经 WAN 出去的 UDP 443（QUIC），迫使客户端退到 TCP 443（走 proxy）。
+# 2. oneshare_nov6：丢弃所有 IPv6 转发（防手机用 IPv6 绕过旁路由/代理直连）。
+# 3. 另在 N1 上关 IPv6 转发：sysctl -w net.ipv6.conf.all.forwarding=0（init 已尽力设置）。
+
+chain oneshare_quic {
+    type filter hook forward priority filter; policy accept;
+    oifname "eth0" udp dport 443 drop comment "OneNetShare QUIC->TCP"
+}
+
+chain oneshare_nov6 {
+    type filter hook forward priority filter; policy accept;
+    meta nfproto ipv6 drop comment "OneNetShare block IPv6 forwarding"
 }

@@ -1,35 +1,29 @@
-# OneNetShare proxy 透明重定向规则（OpenWrt 22.03+ nftables / fw4）
-# 用途：旁路由上把手机/局域网 → 公网的流量 REDIRECT 到 OneNetShare proxy
-#       （redirect 模式，proxy 用 SO_ORIGINAL_DST / IP_RECVORIGDSTADDR 拿原目标）。
+# OneNetShare 透明重定向（OpenWrt 22.03+ fw4）
+# ⚠️ 本文件放在 /etc/nftables.d/ 会被 fw4 自动 include 进 table inet fw4 的【内部】，
+#    因此这里只能写 chain 定义，绝不能写 "table inet xxx { ... }"（否则 fw4 报错，
+#    规则不会生效——首版就踩了这个坑，健康检查显示 nft_redirect WARN）。
 #
-# 部署：放到 /etc/nftables.d/oneshare-redirect.nft（fw4 自动 include），
-#       或手动：nft -f oneshare-redirect.nft
-#
+# 拓扑：N1 = 路由器（br-lan 192.168.100.1/24 + Wi-Fi AP，WAN = eth0 172.17.x）
+# 作用：LAN 客户端（手机/电脑）发往外网的流量在 prerouting 被 REDIRECT 到本机 proxy：
+#       TCP 全部 → :18080（proxy 用 SO_ORIGINAL_DST 恢复原目标）
+#       UDP 53/123/5353 → deviceforge 端口（DNS/NTP/mDNS 接管）
+#       UDP 443（QUIC）不 redirect，由 oneshare_quic 丢弃逼客户端退 TCP 443
 # 注意：
-#   - 接口名 br-lan 按实际改（N1 单口旁路由 = br-lan；多口网关可能 lan/br-lan）。
-#   - 端口映射必须与 config.json 的 listen_http / deviceforge.udp.listen_ports 一致：
-#       TCP 80,443  -> 18080 (listen_http)
-#       UDP 53      -> 18053 (deviceforge DNS)
-#       UDP 123     -> 18123 (deviceforge NTP)
-#       UDP 443     -> 18443 (deviceforge QUIC 逼 TCP)
-#       UDP 5353    -> 23353 (deviceforge mDNS)
-#   - 不拦截 N1 自身发往上游的流量（proxy 代连不经 REDIRECT，靠 output 链不拦 + 排除）。
-#   - OpenWrt 22.03+ 用 nftables；若用旧版 iptables，需 iptables-nft 兼容层。
+#   - 接口名按实际：LAN=br-lan，WAN=eth0（N1 网线口，IP 172.17.x）。
+#   - 排除私有/保留网段（含校园内网 172.16.0.0/12、本机管理面 192.168.100.1），防打环。
+#   - 仅处理 IPv4（IPv6 转发在 oneshare_nov6 里丢弃/关掉）。
 
-table inet oneshare_redirect {
-    chain prerouting {
-        type nat hook prerouting priority dstnat; policy accept;
+chain oneshare_redirect {
+    type nat hook prerouting priority dstnat; policy accept;
 
-        # 排除发往本机/局域网/组播的流量（防打环、防误拦管理面）
-        iifname "br-lan" ip daddr { 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4 } return
+    # 内网/保留地址直连，不进代理
+    iifname "br-lan" meta nfproto ipv4 ip daddr { 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4 } return
 
-        # TCP 透明拦截（HTTP/HTTPS/任意 TCP）→ proxy 18080
-        iifname "br-lan" ip protocol tcp redirect to :18080
+    # TCP 全部透明重定向到 proxy（HTTP/HTTPS/任意 TCP）
+    iifname "br-lan" meta nfproto ipv4 meta l4proto tcp redirect to :18080
 
-        # UDP 透明拦截（DNS/NTP/mDNS）→ deviceforge 对应端口
-        # 注意：UDP 443（QUIC）不 redirect，由 quic2tcp.nft 直接 drop（逼客户端退 TCP 443）
-        iifname "br-lan" ip protocol udp udp dport 53 redirect to :18053
-        iifname "br-lan" ip protocol udp udp dport 123 redirect to :18123
-        iifname "br-lan" ip protocol udp udp dport 5353 redirect to :23353
-    }
+    # UDP：DNS / NTP / mDNS → deviceforge 对应端口（与 config.json listen_ports 一致）
+    iifname "br-lan" meta nfproto ipv4 udp dport 53 redirect to :18053
+    iifname "br-lan" meta nfproto ipv4 udp dport 123 redirect to :18123
+    iifname "br-lan" meta nfproto ipv4 udp dport 5353 redirect to :23353
 }
