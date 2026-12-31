@@ -15,7 +15,7 @@
 
 | 文件 | 说明 |
 |---|---|
-| `oneshare-proxy_1.0.0-r6_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk` | 安装包（opkg，v1.1.4） |
+| `oneshare-proxy_1.0.0-r7_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk` | 安装包（opkg，v1.1.4） |
 | `deploy.md` | 本文档 |
 
 安装包内容：
@@ -39,10 +39,10 @@
 
 ```sh
 # 电脑 → 路由器
-scp oneshare-proxy_1.0.0-r6_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk root@192.168.x.1:/tmp/
+scp oneshare-proxy_1.0.0-r7_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk root@192.168.x.1:/tmp/
 
 # 路由器上：直接装包本体（硬依赖只有 libc）
-opkg install /tmp/oneshare-proxy_1.0.0-r6_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk
+opkg install /tmp/oneshare-proxy_1.0.0-r7_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk
 
 # 可选：若软件源可用，再补装 TTL target 模块（让 TTL 归一化生效）
 opkg update && opkg install iptables-mod-ipopt
@@ -54,7 +54,7 @@ opkg update && opkg install iptables-mod-ipopt
   `/etc/init.d/oneshare restart`（或防火墙 reload）会自动补齐 TTL 规则。
 - 如确遇架构不匹配（`opkg print-architecture` 查看本机实际架构，AX3000 应为
   `arm_cortex-a7_neon-vfpv4`），可强制安装：
-  `opkg install --force-architecture /tmp/oneshare-proxy_1.0.0-r6_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk`。
+  `opkg install --force-architecture /tmp/oneshare-proxy_1.0.0-r7_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk`。
 
 安装后 `postinst` 会自动：写 `/etc/config/firewall` 的 `firewall.oneshare` include 段
 → 重载防火墙 → 启动服务 → 清 LuCI 缓存。
@@ -90,8 +90,14 @@ curl http://127.0.0.1:18089/status       # auth_state=logged_in login_ok=true ..
 /usr/bin/oneshare-proxy -config /etc/oneshare/config.json -export-diag /tmp/oneshare-diag.zip
 ```
 
-管理页：`http://<路由器IP>:18090/`（顶部有「自动登录状态」卡片，5 秒刷新）。
-LuCI 侧边栏：**服务 → OneNetShare**（刷新/重新登录或 Ctrl+F5）。
+管理页：`http://<路由器IP>:18090/`（顶部有「自动登录状态」卡片，5 秒刷新；含自动登录/DNS 配置表单、
+「导出诊断包 (zip)」按钮、重启服务按钮）。
+LuCI 侧边栏：**服务 → OneNetShare**（r7 起页面内嵌 `:18090` 管理页，自动登录状态/配置、导出诊断包、
+重启服务都在里面；下方「纯文本备选视图」可展开看运行状态/健康检查/日志/配置；内嵌被拦截时页面顶部有
+「新窗口打开管理页」链接）。
+
+> 若 LuCI 页内嵌区域空白：确认 proxy 在运行（`/etc/init.d/oneshare status`）且 `:18090` 在监听
+> （`netstat -lntp | grep 18090`）；也可直接浏览器打开 `http://<路由器IP>:18090/`。
 
 手机连上路由器的 Wi-Fi（或 LAN 口）即可：全部 TCP 被重定向到 proxy 18080
 （明文 HTTP 改写 UA/headers；TLS 原样隧道透传），UDP 53/123/5353 交给 deviceforge，

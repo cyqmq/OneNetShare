@@ -2,31 +2,52 @@
 <h2 name="content">OneNetShare 透明代理 + 防检测</h2>
 
 <div class="cbi-section">
-	<h3>运行状态</h3>
+	<h3>快捷操作</h3>
+	<div class="cbi-value">
+		<div class="cbi-value-field">
+			<a class="btn cbi-button cbi-button-action" href="<%=luci.dispatcher.build_url('admin/services/oneshare/restart')%>">重启服务</a>
+			<a class="btn cbi-button" href="<%=luci.dispatcher.build_url('admin/services/oneshare/health')%>" target="_blank">健康检查(纯文本)</a>
+			<a class="btn cbi-button" id="os_webui_link_top" href="#" target="_blank">新窗口打开管理页(:18090)</a>
+		</div>
+	</div>
+</div>
+
+<div class="cbi-section">
+	<h3>管理页（自动登录状态与配置 / 健康检查 / 导出诊断包）</h3>
+	<p class="cbi-section-descr">
+		下方内嵌 OneNetShare 自带管理页（<code>:18090</code>）：可查看<b>自动登录状态</b>、编辑<b>自动登录配置</b>
+		（账号/密码/开关/DNS）、查看健康检查、<b>一键导出诊断包 (zip)</b>、重启服务。
+		若下方未加载（例如浏览器拦截混合内容或端口不可达），请直接打开
+		<a id="os_webui_link" href="#" target="_blank">http://&lt;路由器IP&gt;:18090/</a>；
+		也可在路由器上检查服务是否在运行：<code>/etc/init.d/oneshare status</code>、
+		<code>netstat -lntp | grep 18090</code>。
+	</p>
+	<iframe id="os_webui" style="width:100%;height:calc(100vh - 260px);min-height:600px;border:1px solid #d1d5df;border-radius:6px;background:#fff"></iframe>
+</div>
+
+<script type="text/javascript">
+(function() {
+	var u = window.location.protocol + '//' + window.location.hostname + ':18090/';
+	var a = document.getElementById('os_webui_link');
+	var a2 = document.getElementById('os_webui_link_top');
+	var f = document.getElementById('os_webui');
+	if (a) { a.href = u; a.textContent = u; }
+	if (a2) { a2.href = u; }
+	if (f) { f.src = u; }
+})();
+</script>
+
+<details class="cbi-section">
+	<summary style="cursor:pointer;font-weight:bold;padding:4px 0;">纯文本备选视图（运行状态 / 健康检查 / 日志 / 当前配置）——内嵌管理页正常时无需展开</summary>
 	<div class="cbi-value">
 		<div class="cbi-value-field"><%=running%></div>
 	</div>
-	<div class="cbi-value">
-		<a class="btn cbi-button cbi-button-action" href="<%=luci.dispatcher.build_url('admin/services/oneshare/restart')%>">重启服务</a>
-		<a class="btn cbi-button" href="<%=luci.dispatcher.build_url('admin/services/oneshare/health')%>" target="_blank">健康检查(纯文本)</a>
-	</div>
-</div>
-
-<div class="cbi-section">
 	<h3>健康检查</h3>
 	<pre style="white-space:pre-wrap;background:#f5f5f5;padding:8px;border-radius:4px;font-size:12px;"><%=health%></pre>
-</div>
-
-<div class="cbi-section">
 	<h3>日志（/tmp/oneshare.log 尾部 120 行）</h3>
 	<pre style="white-space:pre-wrap;background:#f5f5f5;padding:8px;border-radius:4px;font-size:12px;max-height:400px;overflow:auto;"><%=log%></pre>
-</div>
-
-<div class="cbi-section">
 	<h3>当前配置（/etc/oneshare/config.json）</h3>
 	<pre style="white-space:pre-wrap;background:#f5f5f5;padding:8px;border-radius:4px;font-size:12px;max-height:400px;overflow:auto;"><%=cfg%></pre>
-	<div class="cbi-value"><div class="cbi-value-field">自动登录：编辑 /etc/oneshare/config.json 的 auth.username / auth.password 后点「重启服务」；或 SSH 执行
-	<code>vi /etc/oneshare/config.json &amp;&amp; /etc/init.d/oneshare restart</code></div></div>
-</div>
+</details>
 
 <%+footer%>
