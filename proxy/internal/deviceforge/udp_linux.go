@@ -267,3 +267,9 @@ func detectLocalIP() net.IP {
 	}
 	return net.IPv4(127, 0, 0, 1).To4()
 }
+
+// StartWindowsDNSServer Linux 版：OpenWrt 上 DNS 由 dnsmasq（:53）或 proxy 的 UDP
+// 处理接管，无需 Windows 栈 :53 监听。返回 nil（无操作），保证 main.go 跨平台编译。
+func (m *Manager) StartWindowsDNSServer() error {
+	return nil
+}
