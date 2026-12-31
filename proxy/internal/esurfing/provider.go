@@ -76,6 +76,12 @@ func (Provider) Run(ctx context.Context, cfg auth.Config, sink auth.Sink) error 
 		}
 	}
 
+	// 注意事件顺序：必须先发 KindStart，再尝试恢复会话。
+	// 恢复成功会触发 OnAuthSuccess（KindAuthOK → 登录监控 logged_in=true）；若 Start
+	// 在之后到达会把 logged_in 复位为 false，导致恢复成功却被判为「未由本机登录」。
+	sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(), Kind: auth.KindStart,
+		Message: fmt.Sprintf("启动（username_set=%v bind=%q ua=%q）", ec.Username != "", ec.BindInterface, ec.UserAgent)})
+
 	// 尝试恢复上次会话（进程重启后免重认证）。
 	if cfg.SessionsDir != "" {
 		if sd, err := LoadSession(cfg.SessionsDir, "main"); err == nil {
@@ -91,8 +97,6 @@ func (Provider) Run(ctx context.Context, cfg auth.Config, sink auth.Sink) error 
 		}
 	}
 
-	sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(), Kind: auth.KindStart,
-		Message: fmt.Sprintf("启动（username_set=%v bind=%q ua=%q）", ec.Username != "", ec.BindInterface, ec.UserAgent)})
 	c.Start() // 阻塞直到 ctx 取消
 	return nil
 }

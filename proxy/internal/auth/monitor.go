@@ -183,12 +183,13 @@ func (m *Monitor) applyLocked(e Event, now time.Time) {
 
 	switch e.Kind {
 	case KindStart:
+		// 不清 logged_in：Start 总是先于恢复会话/认证发出；若上游顺序异常（如恢复成功
+		// 后才发 Start）也不能把已确认的登录状态抹掉。新 worker 的 Monitor 初始本为 false。
 		m.snap.Running = true
 		if m.snap.StartedAt.IsZero() {
 			m.snap.StartedAt = now
 		}
-		m.snap.LoggedIn = false
-		if m.snap.Phase != PhaseDisabled && m.snap.Phase != PhaseNotConfigured {
+		if !m.snap.LoggedIn && m.snap.Phase != PhaseDisabled && m.snap.Phase != PhaseNotConfigured {
 			m.snap.Phase = PhaseStarting
 		}
 		m.prevState = ""
@@ -447,8 +448,11 @@ func (s Snapshot) Verdict(now time.Time, staleAfter time.Duration) Verdict {
 		return Verdict{State: StateUnknown, Label: "状态不一致", Detail: "phase=online 但 logged_in=false", Warn: true}
 
 	case PhaseOnlineUnmanaged:
-		return Verdict{State: StateOnlineUnmanaged, Label: "网络在线（未由本机登录）",
-			Detail: fmt.Sprintf("%s；网络已通，未触发本机自动登录（可能由其他设备认证，或无需认证）", base), OK: true}
+		d := fmt.Sprintf("%s；网络已通，未触发本机自动登录（可能由其他设备认证，或无需认证）", base)
+		if s.LastAuthError != "" {
+			d += fmt.Sprintf("；此前登录失败: %s（%s）", s.LastAuthError, fmtTime(s.LastAuthErrorAt))
+		}
+		return Verdict{State: StateOnlineUnmanaged, Label: "网络在线（未由本机登录）", Detail: d, OK: true}
 
 	case PhaseAuthInProgress:
 		d := fmt.Sprintf("%s；正在登录，最近尝试 %s（累计尝试 %d 次，成功 %d 次，失败 %d 次）",

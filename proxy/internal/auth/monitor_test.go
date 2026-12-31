@@ -143,6 +143,45 @@ func TestMonitorOnlineUnmanagedAndStatusDedupe(t *testing.T) {
 	}
 }
 
+// 回归：会话恢复成功（auth_ok）之后才收到 start + status=online 时，不能被判成
+// online_unmanaged（N1 实机 r2 上的现象：last_auth_success 有值但 logged_in=false）。
+func TestMonitorResumeKeepsLoggedInAcrossStartAndOnline(t *testing.T) {
+	m := NewMonitor("", nil)
+	m.Configure(true, true, "esurfing")
+	m.Emit(Event{Kind: KindSessionResume, Level: LevelInfo, Message: "发现上次会话，尝试恢复"})
+	m.Emit(Event{Kind: KindAuthOK, Level: LevelOK, UserIP: "172.17.69.195", Message: "认证成功 user_ip=172.17.69.195"})
+	m.Emit(Event{Kind: KindSessionResume, Level: LevelInfo, Message: "会话恢复成功"})
+	// 即便 start 晚到也不能清掉 logged_in
+	m.Emit(Event{Kind: KindStart, Level: LevelInfo, Message: "启动"})
+	m.Emit(Event{Kind: KindHeartbeat, Level: LevelInfo, Interval: 900, Message: "心跳 interval=900s"})
+	m.Emit(Event{Kind: KindStatus, Status: "online", Level: LevelInfo, Message: "status=online"})
+
+	s := m.Snapshot()
+	if !s.LoggedIn || s.Phase != PhaseOnline || s.UserIP != "172.17.69.195" || s.HeartbeatInterval != 900 {
+		t.Fatalf("after resume+start+online: %+v", s)
+	}
+	if v := s.Verdict(time.Now(), 5*time.Minute); v.State != StateLoggedIn || !v.OK || v.Fail {
+		t.Fatalf("verdict = %+v", v)
+	}
+}
+
+// N1 实机 r2 的事件顺序复现：Start → Resume → auth_ok → status=online。
+func TestMonitorNormalOrderStartThenResume(t *testing.T) {
+	m := NewMonitor("", nil)
+	m.Configure(true, true, "esurfing")
+	m.Emit(Event{Kind: KindStart, Level: LevelInfo, Message: "启动"})
+	m.Emit(Event{Kind: KindSessionResume, Level: LevelInfo, Message: "发现上次会话，尝试恢复"})
+	m.Emit(Event{Kind: KindAuthOK, Level: LevelOK, UserIP: "172.17.69.195", Message: "认证成功"})
+	m.Emit(Event{Kind: KindStatus, Status: "online", Level: LevelInfo, Message: "status=online"})
+	s := m.Snapshot()
+	if !s.LoggedIn || s.Phase != PhaseOnline || s.AuthSuccesses != 1 || s.AuthAttempts != 0 {
+		t.Fatalf("snapshot: %+v", s)
+	}
+	if v := s.Verdict(time.Now(), 0); v.State != StateLoggedIn || !v.OK {
+		t.Fatalf("verdict: %+v", v)
+	}
+}
+
 func TestMonitorDisabledAndStopped(t *testing.T) {
 	m := NewMonitor("", nil)
 	m.Configure(false, false, "")
