@@ -660,3 +660,20 @@ pktmon（非实时）、ndisapi-go（需装驱动）。
 
 **下一步（零成本优先）**：① 重启 WinNAT（host 35323）→ 手机直连测；② 不行 →
 New-NetNat 重建（Tailscale-WiFi-Bridge.ps1 思路）；③ 都不行 → A（ETW/goetw）或 C。
+
+### 12.5 决策：转战 OpenWrt（12/22）
+
+v6.3 实锤 WinDivert 抓不到手机包（WinNAT 在 FORWARD 前 SNAT），WinNAT 重启可能修但
+**防检测必须在代理层做**（TTL/UA 需代理改）。决定**转战 OpenWrt**——把 TTL 归一化/
+DPI 绕过/透明代理/关 IPv6/NTP/QUIC 逼 TCP 全换成 OpenWrt 现成组件，彻底绕开 WinNAT。
+
+**选定路线**（子代理报告 `openwrt-quicktest.md`）：Windows 宿主跑 **iStoreOS x86_64
+虚拟机（旁路由）**（~40-60min，不刷机）→ 手机连主路由 Wi-Fi，手动网关+DNS=旁路由 IP，
+关手机 IPv6。**现成防检测**：nftables TTL 归一化（22.03+ 用 nft）、zapret（DPI 绕过）、
+OpenClash/redsocks（透明代理）、关 IPv6/NTP、nft 丢 UDP 443（QUIC 逼 TCP）。
+
+**配置脚本已入仓**：`openwrt/README.md`（完整执行指南）、`openwrt/ttl-normalize.nft`
+（TTL 规则模板）、`openwrt/anti-detect-setup.sh`（一键防检测：TTL+关IPv6/NTP+丢UDP443）。
+
+**坑**：① 22.03+ 用 nft 不用 iptables；② 旁路由 DHCP 必须关；③ 网关+DNS 一起指旁路由；
+④ 手机关 IPv6；⑤ 25.x+ 包为 .apk 需 `apk add --allow-untrusted`。

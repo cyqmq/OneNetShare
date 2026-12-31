@@ -1,12 +1,33 @@
-#!/usr/sbin/nft -f
-# 独立 nftables 规则集（不依赖 fw4，直接用 nft -f 加载）
-# 如需修改 TTL，编辑下方两个 set 值。
+# TTL 归一化（nftables，OpenWrt 22.03+）
+# 用途：骗校园网/运营商共享检测（手机/热点多一跳 NAT，TTL 从 64→63 或 128→127，
+#       检测 TTL≠基线即判共享）。把出站/入站 TTL 统一设回基线。
+#
+# 用法：把本文件放到 OpenWrt 的 /etc/nftables.d/ttl64.nft（fw4 自动 include），
+#       或手动：nft -f /etc/nftables.d/ttl64.nft
+#
+# 注意：
+#   - 接口名按实际改：WAN 上行口（eth0/wan/pppoe-wan）、热点口（usb0/wwan0/wlan0）。
+#   - TTL 基线按运营商实测：普通宽带/热点上游=65；直连蜂窝模块(wwan0)=66；
+#     默认基线 64。设错会被识别。
+#   - OpenWrt 22.03+ 默认 nftables，iptables TTL 规则【不生效】，必须用 nft。
 
-table inet ttl_normalize {
-    chain postrouting {
-        type filter hook postrouting priority mangle ; policy accept ;
-        # 限定 WAN 示例: oifname "eth0" ip ttl set 64
-        ip ttl set 64
-        ip6 hoplimit set 64
+# 出站（本机/转发的包发往 WAN）：把非基线的 TTL 统一设回基线
+#   —— 用 raw_output 挂 raw（最早）避免被 conntrack/转发影响
+table inet ttl_norm {
+    chain raw_output {
+        type filter hook output priority raw; policy accept;
+        oif "wan" ip ttl { 2-64, 66-255 } ip ttl set 65
+        oif "wan" ip6 hoplimit { 2-64, 66-255 } ip6 hoplimit set 65
+    }
+    chain mangle_forward {
+        type filter hook forward priority mangle; policy accept;
+        iif "wan" ip ttl { 1-64, 66-255 } ip ttl set 65
+        iif "wan" ip6 hoplimit { 1-64, 66-255 } ip6 hoplimit set 65
+    }
+    # 回程（从 WAN 进来的转发包）：双向一致，防回程泄漏暴露真实 TTL
+    chain mangle_prerouting {
+        type filter hook prerouting priority mangle; policy accept;
+        iif "wan" ip ttl { 1-64, 66-255 } ip ttl set 65
+        iif "wan" ip6 hoplimit { 1-64, 66-255 } ip6 hoplimit set 65
     }
 }
