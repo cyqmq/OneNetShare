@@ -32,12 +32,12 @@ func main() {
 	// ---- control.tar.gz ----
 	control := fmt.Sprintf(`Package: oneshare-proxy
 Version: %s
-Depends: libc, nftables, ip-full
+Depends: libc, nftables, ip-full, luci-compat
 Source: OneNetShare
 Section: net
 Architecture: %s
 Maintainer: OneNetShare
-Description: OneNetShare transparent proxy + anti-detect (UA/headers/TTL/QUIC).
+Description: OneNetShare transparent proxy + anti-detect (UA/headers/TTL/QUIC) with LuCI page.
 `, *version, *arch)
 	postinst, _ := os.ReadFile(filepath.Join(*n1, "postinst"))
 	controlTar := buildTarGz([]tarEntry{
@@ -58,6 +58,8 @@ Description: OneNetShare transparent proxy + anti-detect (UA/headers/TTL/QUIC).
 	redirData, _ := os.ReadFile(filepath.Join(*n1, "redirect.nft"))
 	ttlData, _ := os.ReadFile(filepath.Join(*n1, "ttl.nft"))
 	quicData, _ := os.ReadFile(filepath.Join(*n1, "quic2tcp.nft"))
+	ctrlData, _ := os.ReadFile(filepath.Join(*n1, "luci", "controller", "oneshare.lua"))
+	viewData, _ := os.ReadFile(filepath.Join(*n1, "luci", "view", "oneshare.htm"))
 
 	dataTar := buildTarGz([]tarEntry{
 		{"./usr/bin/oneshare-proxy", binData, 0755},
@@ -66,6 +68,8 @@ Description: OneNetShare transparent proxy + anti-detect (UA/headers/TTL/QUIC).
 		{"./etc/nftables.d/oneshare-redirect.nft", redirData, 0644},
 		{"./etc/nftables.d/oneshare-ttl.nft", ttlData, 0644},
 		{"./etc/nftables.d/oneshare-quic2tcp.nft", quicData, 0644},
+		{"./usr/lib/lua/luci/controller/oneshare.lua", ctrlData, 0644},
+		{"./usr/lib/lua/luci/view/oneshare.htm", viewData, 0644},
 	})
 
 	// ---- ar 归档 ----
