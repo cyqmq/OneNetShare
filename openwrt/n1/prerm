@@ -1,0 +1,7 @@
+#!/bin/sh
+# ipk prerm：卸载/升级前停止并禁用服务（清 rc.d 符号链接）
+[ -n "${IPKG_INSTROOT}" ] || {
+	/etc/init.d/oneshare stop 2>/dev/null
+	/etc/init.d/oneshare disable 2>/dev/null
+}
+exit 0

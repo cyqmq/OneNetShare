@@ -1,0 +1,11 @@
+#!/bin/sh
+# ipk postrm：卸载后重载 fw4 移除 nft 规则（oneshare-*.nft 已随包删除），
+# 清残留配置/日志/LuCI 缓存，恢复原状。
+[ -n "${IPKG_INSTROOT}" ] || {
+	# 卸载/升级时：files 已删，fw4 reload 重建 ruleset（不再 include oneshare-*.nft）
+	fw4 reload 2>/dev/null
+	rm -rf /etc/oneshare 2>/dev/null
+	rm -f /tmp/oneshare.log /tmp/oneshare-diag*.zip 2>/dev/null
+	rm -rf /tmp/luci-indexcache /tmp/luci-modulecache 2>/dev/null
+}
+exit 0

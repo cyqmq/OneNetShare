@@ -40,9 +40,13 @@ Maintainer: OneNetShare
 Description: OneNetShare transparent proxy + anti-detect (UA/headers/TTL/QUIC) with LuCI page.
 `, *version, *arch)
 	postinst, _ := os.ReadFile(filepath.Join(*n1, "postinst"))
+	prerm, _ := os.ReadFile(filepath.Join(*n1, "prerm"))
+	postrm, _ := os.ReadFile(filepath.Join(*n1, "postrm"))
 	controlTar := buildTarGz([]tarEntry{
 		{"./control", []byte(control), 0644},
 		{"./postinst", postinst, 0755},
+		{"./prerm", prerm, 0755},
+		{"./postrm", postrm, 0755},
 	})
 
 	// ---- data.tar.gz ----
