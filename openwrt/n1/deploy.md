@@ -88,7 +88,30 @@ chmod +x /etc/init.d/oneshare
 
 ---
 
-## 7.5 ⚠️ OpenWrt 25.12 / iStoreOS 25.x（apk 版）——用手动安装包，不用 ipk
+## 7.4 ✅ OpenWrt 25.12 / iStoreOS 25.x（apk 版）——装 `.apk`（首选）
+
+25.12 起包管理器是 **apk v3（ADB 二进制格式）**，ipk 装不上。已提供 **apk 包**：
+`oneshare-proxy-1.0.0-r0.apk`（aarch64_cortex-a53，含二进制 + init + 配置 + 3 条 nft +
+25.x LuCI 页面 + 维护脚本）。
+
+```sh
+scp oneshare-proxy-1.0.0-r0.apk root@<N1-IP>:/tmp/
+# N1 上（未签名包必须 --allow-untrusted；--no-network 避免离线时卡在拉索引）：
+apk add --allow-untrusted --no-network /tmp/oneshare-proxy-1.0.0-r0.apk
+# 若提示依赖 libc 无法解析（极少见）：apk add --allow-untrusted /tmp/oneshare-proxy-1.0.0-r0.apk
+```
+
+装完自动：启用自启 → 重载 fw4 → 启动服务 → 刷新 LuCI。管理页 `http://<N1-IP>:18090/`，
+侧边栏「服务 → OneNetShare」。
+
+- 升级：装新 apk 即可（`pre-upgrade` 备份配置、`post-upgrade` 恢复配置并重启）。
+- 卸载：`apk del oneshare-proxy`（`pre-deinstall` 停服务、`post-deinstall` 重载 fw4 + 清残留）。
+- 校验架构：`cat /etc/apk/arch`（N1 应为 `aarch64_cortex-a53`；不符可重打包：
+  `go -C tools/apkbuild run . -bin ../../proxy/build/hotspot-proxy-linux-arm64 -n1 ../../openwrt/n1 -arch <arch>`）。
+- 打包器：`tools/apkbuild`（Go 独立模块，用 `github.com/M0Rf30/pkgformat/apk/adb` 写
+  APKv3 ADB，无需 Linux/Docker/SDK）。
+
+## 7.5 备选：手动安装包（不想用 apk / apk 不兼容时）
 
 25.12 起包管理器从 opkg 切到 **apk v3**（ADB 格式），**ipk 装不上**（报 `file format is
 invalid or inconsistent`）；且 LuCI 改为 **ucode + JS**，旧 Lua 页面也不加载。

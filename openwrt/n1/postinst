@@ -1,7 +1,14 @@
 #!/bin/sh
-# ipk postinst：安装后启用并启动服务（首次安装或升级）
-[ -n "${IPKG_INSTROOT}" ] || {
-	/etc/init.d/oneshare enable 2>/dev/null
-	/etc/init.d/oneshare restart 2>/dev/null
-}
+# 安装后脚本（ipk postinst / apk post-install 共用）
+# 首次安装或升级后：启用自启、重载 fw4（加载 nft 规则）、启动服务、刷新 LuCI。
+if [ -n "${IPKG_INSTROOT}" ]; then
+	exit 0
+fi
+/etc/init.d/oneshare enable 2>/dev/null || true
+/etc/init.d/oneshare stop 2>/dev/null || true
+fw4 reload 2>/dev/null || true
+/etc/init.d/oneshare start 2>/dev/null || true
+rm -rf /tmp/luci-indexcache /tmp/luci-modulecache 2>/dev/null || true
+[ -x /etc/init.d/rpcd ] && /etc/init.d/rpcd restart 2>/dev/null || true
+[ -x /etc/init.d/uhttpd ] && /etc/init.d/uhttpd restart 2>/dev/null || true
 exit 0

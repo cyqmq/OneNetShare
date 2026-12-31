@@ -1,0 +1,16 @@
+#!/bin/sh
+# apk post-upgrade：恢复配置，启用自启，重载 fw4，重启服务，刷新 LuCI
+if [ -n "${IPKG_INSTROOT}" ]; then
+	exit 0
+fi
+if [ -f /tmp/oneshare-config.bak ]; then
+	cp /tmp/oneshare-config.bak /etc/oneshare/config.json 2>/dev/null || true
+	rm -f /tmp/oneshare-config.bak
+fi
+/etc/init.d/oneshare enable 2>/dev/null || true
+fw4 reload 2>/dev/null || true
+/etc/init.d/oneshare restart 2>/dev/null || true
+rm -rf /tmp/luci-indexcache /tmp/luci-modulecache 2>/dev/null || true
+[ -x /etc/init.d/rpcd ] && /etc/init.d/rpcd restart 2>/dev/null || true
+[ -x /etc/init.d/uhttpd ] && /etc/init.d/uhttpd restart 2>/dev/null || true
+exit 0
