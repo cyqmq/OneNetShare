@@ -27,6 +27,11 @@ func control(network, address string, c syscall.RawConn) error {
 	return opErr
 }
 
+// boundControl Windows 不支持按接口名绑定：退回 control（IP_UNICAST_IF）。
+func boundControl(ifName string) func(network, address string, c syscall.RawConn) error {
+	return control
+}
+
 func htonl(v uint32) uint32 {
 	return (v&0xff)<<24 | (v&0xff00)<<8 | (v>>8)&0xff00 | (v>>24)&0xff
 }

@@ -1,13 +1,13 @@
-# OneNetShare TTL 归一化（fw4 include：只能写 chain 定义，不能写 table）
-# 作用：所有经 N1 发往 WAN（eth0）的包，TTL 统一设为基线 65，消除
-#       “手机 TTL 63 / 电脑 TTL 127 / 路由器自身 64” 的差异，防校园网共享检测。
-# 位置：postrouting priority mangle —— 位于转发 TTL 递减之后、NAT 之前，是最终出网值；
-#       同时覆盖转发流量与 N1 本机（proxy）发起的流量。
-# 注意：基线 65 按运营商/校园网实测微调（普通宽带/热点上游 65，直连蜂窝 66）。
-#       接口名 WAN 按实际改（N1 为 eth0；PPPoE 拨号则是 pppoe-wan）。
+# OneNetShare TTL 归一化（fw4 include，只写 chain 定义，不能写 table）
+# 作用：把所有经路由器外出（WAN / 多线 macvlan 虚拟 WAN）的包 TTL 统一为 65，隐藏
+#       手机 TTL 63 / 电脑 TTL 127 / 路由器转发 64 的差异，避免被校园网检测到共享。
+# 位置：postrouting priority mangle（转发 TTL 递减之后、NAT 之前），对路由器本机
+#       发出的代理连接同样生效。
+# 注意：不写死 WAN 接口名（eth0/pppoe-wan），改为排除 LAN 网桥 br-lan / lo / docker0，
+#       这样自动创建的 wan2、wan3… 等 macvlan 虚拟 WAN 也会被归一化。
 
 chain oneshare_ttl {
     type filter hook postrouting priority mangle; policy accept;
-    oifname "eth0" ip ttl { 2-64, 66-255 } ip ttl set 65 comment "OneNetShare TTL normalize"
-    oifname "eth0" ip6 hoplimit { 2-64, 66-255 } ip6 hoplimit set 65 comment "OneNetShare HL normalize"
+    oifname != "br-lan" oifname != "lo" oifname != "docker0" ip ttl { 2-64, 66-255 } ip ttl set 65 comment "OneNetShare TTL normalize"
+    oifname != "br-lan" oifname != "lo" oifname != "docker0" ip6 hoplimit { 2-64, 66-255 } ip6 hoplimit set 65 comment "OneNetShare HL normalize"
 }

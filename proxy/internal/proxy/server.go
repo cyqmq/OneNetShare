@@ -18,6 +18,11 @@ import (
 	"hotspot-proxy/internal/redirect"
 )
 
+// Dialer 抽象出站拨号（生产环境传 *multiline.Dialer；为 nil 时走默认路由）。
+type Dialer interface {
+	DialTimeout(network, address string, timeout time.Duration) (net.Conn, error)
+}
+
 type Server struct {
 	loader   *config.Loader
 	engine   *headers.Engine
@@ -26,6 +31,7 @@ type Server struct {
 	wg       sync.WaitGroup
 	quit     chan struct{}
 	monitor  *monitor.Tracker
+	dialer   Dialer
 }
 
 func NewServer(loader *config.Loader, logger *log.Logger, trackers ...*monitor.Tracker) *Server {
@@ -45,6 +51,13 @@ func NewServer(loader *config.Loader, logger *log.Logger, trackers ...*monitor.T
 func (s *Server) SetHeaderEngine(engine *headers.Engine) {
 	if engine != nil {
 		s.engine = engine
+	}
+}
+
+// SetDialer 设置出站拨号器（多线聚合时按权重把新连接分配到各 WAN 线路）。
+func (s *Server) SetDialer(d Dialer) {
+	if d != nil {
+		s.dialer = d
 	}
 }
 
@@ -192,11 +205,19 @@ func (s *Server) handle(client *net.TCPConn, kind string) {
 }
 
 func (s *Server) dial(dst string) (net.Conn, error) {
-	conn, err := netutil.DialTimeout("tcp", dst, 15*time.Second)
+	var conn net.Conn
+	var err error
+	if s.dialer != nil {
+		conn, err = s.dialer.DialTimeout("tcp", dst, 15*time.Second)
+	} else {
+		conn, err = netutil.DialTimeout("tcp", dst, 15*time.Second)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("连接目标 %s 失败: %w", dst, err)
 	}
 	if tc, ok := conn.(*net.TCPConn); ok {
+		tc.SetNoDelay(true)
+	} else if tc, ok := conn.(interface{ SetNoDelay(bool) error }); ok {
 		tc.SetNoDelay(true)
 	}
 	return conn, nil
@@ -251,8 +272,8 @@ func (s *Server) tunnel(client *net.TCPConn, reader *bufio.Reader, dst string) {
 	go func() {
 		defer wg.Done()
 		io.Copy(target, reader)
-		if c, ok := target.(*net.TCPConn); ok {
-			c.CloseWrite()
+		if c, ok := target.(interface{ CloseWrite() error }); ok {
+			_ = c.CloseWrite()
 		}
 	}()
 	go func() { defer wg.Done(); io.Copy(client, target); client.CloseWrite() }()

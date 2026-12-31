@@ -30,6 +30,7 @@ type Config struct {
 	Monitor           MonitorConfig       `json:"monitor"`
 	OutboundGuard     OutboundGuardConfig `json:"outbound_guard"`
 	Auth              AuthConfig          `json:"auth"`
+	Multiline         MultilineConfig     `json:"multiline"`
 }
 
 type MonitorConfig struct {
@@ -118,6 +119,162 @@ type AuthConfig struct {
 	CheckInterval int    `json:"check_interval,omitempty"`
 	RetryInterval int    `json:"retry_interval,omitempty"`
 	SessionsDir   string `json:"sessions_dir,omitempty"`
+
+	// Lines 多线/多账号认证线路（可选）。留空时：multiline.enabled=true 自动按
+	// 物理 WAN + virtual_interfaces 派生（同一账号各线独立认证，即“一账号多终端”叠加）；
+	// 否则退化为单线（bind_interface）。
+	// 每条线路可单独指定账号/密码（多账号聚合），未填字段继承顶层 auth.*。
+	Lines []AuthLine `json:"lines,omitempty"`
+}
+
+// AuthLine 是一条认证/出口线路。每个线路是独立终端（独立 MAC/IP）：独立 DHCP、
+// 独立认证会话与心跳；多线聚合时由出站拨号器按权重分配新连接。
+type AuthLine struct {
+	Name          string `json:"name,omitempty"`
+	BindInterface string `json:"bind_interface,omitempty"`
+	Username      string `json:"username,omitempty"`
+	Password      string `json:"password,omitempty"`
+	UserAgent     string `json:"user_agent,omitempty"`
+	DnsAddress    string `json:"dns_address,omitempty"`
+	DetectionURL  string `json:"detection_url,omitempty"`
+	Weight        int    `json:"weight,omitempty"`
+	Enabled       *bool  `json:"enabled,omitempty"`
+}
+
+// MultilineConfig 多线聚合（一账号双终端 / 多账号多拨）配置。
+// Linux 路由器（OpenWrt 21.02 fw3 / 25.12 fw4）上通过 macvlan 虚拟出第二条
+// WAN（同一物理口、不同 MAC → 各拿一个 DHCP IP），每条线各自登录校园网，
+// 透明代理的新 TCP 出站连接按权重轮询绑定到各线（连接级负载均衡/带宽叠加）。
+type MultilineConfig struct {
+	Enabled      bool `json:"enabled"`
+	// SetupMacvlan 自动通过 uci 创建/删除虚拟 WAN（macvlan）接口并 reload network。
+	// 依赖内核模块 kmod-macvlan；关闭则需自行准备好 virtual_interfaces 中的接口。
+	SetupMacvlan      bool           `json:"setup_macvlan"`
+	ParentInterface   string         `json:"parent_interface,omitempty"` // 物理 WAN 口（netdev 名，逻辑名 wan 会自动解析为默认路由设备）
+	VirtualInterfaces []string       `json:"virtual_interfaces,omitempty"` // 额外虚拟 WAN 接口名，如 ["wan2"]
+	MacvlanMode       string         `json:"macvlan_mode,omitempty"` // bridge（默认）/ private / vepa / passthru
+	Strategy          string         `json:"strategy,omitempty"` // weighted_rr（默认）
+	RequireAuth       *bool          `json:"require_auth,omitempty"` // 仅使用已登录的线路（默认 true）
+	Weights           map[string]int `json:"weights,omitempty"` // 按接口覆盖权重（默认 1，与 auth.lines[].weight 二选一）
+}
+
+// IsRequireAuth 返回是否只把流量分配到已登录成功的线路（默认 true）。
+func (c MultilineConfig) IsRequireAuth() bool { return boolOr(c.RequireAuth, true) }
+
+// ValidIfaceName 校验 Linux 网络接口名（<=15 字符，不含空白/斜杠）。
+func ValidIfaceName(name string) bool {
+	if name == "" || len(name) > 15 {
+		return false
+	}
+	if name == "." || name == ".." {
+		return false
+	}
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case r == '_', r == '-', r == '.':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// EffectiveAuthLines 返回实际生效的认证/线路列表：展开派生线路、去掉禁用的、
+// 继承顶层 auth.* 字段、补全 name/weight/bind_interface。
+func (c *Config) EffectiveAuthLines() []AuthLine {
+	var raw []AuthLine
+	if len(c.Auth.Lines) > 0 {
+		for _, l := range c.Auth.Lines {
+			if l.Enabled != nil && !*l.Enabled {
+				continue
+			}
+			raw = append(raw, l)
+		}
+	} else if c.Multiline.Enabled {
+		first := AuthLine{BindInterface: c.Auth.BindInterface}
+		if first.BindInterface == "" {
+			first.BindInterface = c.Multiline.ParentInterface
+		}
+		raw = append(raw, first)
+		parent := c.Multiline.ParentInterface
+		for _, v := range c.Multiline.VirtualInterfaces {
+			if v == "" || v == parent || v == first.BindInterface {
+				continue
+			}
+			raw = append(raw, AuthLine{BindInterface: v})
+		}
+	} else {
+		raw = append(raw, AuthLine{BindInterface: c.Auth.BindInterface})
+	}
+
+	out := make([]AuthLine, 0, len(raw))
+	seenName := map[string]bool{}
+	for i, l := range raw {
+		l.BindInterface = strings.TrimSpace(l.BindInterface)
+		l.Username = strings.TrimSpace(l.Username)
+		l.Password = strings.TrimSpace(l.Password)
+		if l.Username == "" {
+			l.Username = c.Auth.Username
+		}
+		if l.Password == "" {
+			l.Password = c.Auth.Password
+		}
+		if l.UserAgent == "" {
+			l.UserAgent = c.Auth.UserAgent
+		}
+		if l.DnsAddress == "" {
+			l.DnsAddress = c.Auth.DnsAddress
+		}
+		if l.DetectionURL == "" {
+			l.DetectionURL = c.Auth.DetectionURL
+		}
+		if l.BindInterface == "" && c.Multiline.Enabled && i == 0 {
+			l.BindInterface = c.Multiline.ParentInterface
+		}
+		if l.Weight <= 0 {
+			if w := c.Multiline.Weights[l.BindInterface]; w > 0 {
+				l.Weight = w
+			}
+		}
+		if l.Weight <= 0 {
+			l.Weight = 1
+		}
+		if l.Weight > 100 {
+			l.Weight = 100
+		}
+		l.Name = strings.TrimSpace(l.Name)
+		if l.Name == "" {
+			switch {
+			case l.BindInterface != "" && l.BindInterface != "sys_default":
+				l.Name = l.BindInterface
+			case i == 0:
+				l.Name = "main"
+			default:
+				l.Name = fmt.Sprintf("line%d", i+1)
+			}
+		}
+		base := l.Name
+		for n := 2; seenName[l.Name]; n++ {
+			l.Name = fmt.Sprintf("%s-%d", base, n)
+		}
+		seenName[l.Name] = true
+		out = append(out, l)
+	}
+	return out
+}
+
+// MultilineLines 返回参与多线聚合拨号的线路（multiline.enabled 且至少两条）。
+// 返回空表示按单线/默认路由出站。
+func (c *Config) MultilineLines() []AuthLine {
+	if !c.Multiline.Enabled {
+		return nil
+	}
+	lines := c.EffectiveAuthLines()
+	if len(lines) < 2 {
+		return nil
+	}
+	return lines
 }
 
 type UDPForgeConfig struct {
@@ -347,6 +504,7 @@ func (l *Loader) applyDefaults(cfg *Config) {
 	}
 	applyCaptiveDefaults(&cfg.DeviceForge.Captive)
 	applyOutboundGuardDefaults(&cfg.OutboundGuard)
+	applyMultilineDefaults(cfg)
 	if len(cfg.Profiles) == 0 {
 		cfg.Profiles = BuiltinProfiles()
 	}
@@ -388,6 +546,49 @@ func (l *Loader) applyDefaults(cfg *Config) {
 			RemoveClientHints(p.Headers)
 		}
 		cfg.Profiles[cfg.DefaultProfile] = p
+	}
+}
+
+func applyMultilineDefaults(cfg *Config) {
+	m := &cfg.Multiline
+	m.ParentInterface = strings.TrimSpace(m.ParentInterface)
+	if m.ParentInterface == "" {
+		m.ParentInterface = "wan"
+	}
+	if !ValidIfaceName(m.ParentInterface) {
+		m.ParentInterface = "wan"
+	}
+	if m.Strategy == "" {
+		m.Strategy = "weighted_rr"
+	}
+	switch m.MacvlanMode {
+	case "bridge", "private", "vepa", "passthru":
+	default:
+		m.MacvlanMode = "bridge"
+	}
+	// 虚拟接口名去重、剔除父接口/非法名，最多 8 条。
+	seen := map[string]bool{m.ParentInterface: true}
+	var virt []string
+	for _, v := range m.VirtualInterfaces {
+		v = strings.TrimSpace(v)
+		if !ValidIfaceName(v) || seen[v] {
+			continue
+		}
+		seen[v] = true
+		virt = append(virt, v)
+		if len(virt) >= 8 {
+			break
+		}
+	}
+	m.VirtualInterfaces = virt
+
+	for i := range cfg.Auth.Lines {
+		l := &cfg.Auth.Lines[i]
+		l.Name = strings.TrimSpace(l.Name)
+		l.BindInterface = strings.TrimSpace(l.BindInterface)
+		if l.BindInterface != "" && l.BindInterface != "sys_default" && !ValidIfaceName(l.BindInterface) {
+			l.BindInterface = ""
+		}
 	}
 }
 
@@ -498,7 +699,18 @@ func DefaultJSON() string {
     "user_agent": "auto",
     "check_interval": 10000,
     "retry_interval": 10000,
-    "sessions_dir": ""
+    "sessions_dir": "",
+    "lines": []
+  },
+  "multiline": {
+    "enabled": false,
+    "setup_macvlan": true,
+    "parent_interface": "wan",
+    "virtual_interfaces": ["wan2"],
+    "macvlan_mode": "bridge",
+    "strategy": "weighted_rr",
+    "require_auth": true,
+    "weights": {}
   },
   "tun": {
     "enabled": false,

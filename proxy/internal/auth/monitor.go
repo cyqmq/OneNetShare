@@ -21,7 +21,27 @@ const (
 	PhaseAuthFailed      = "auth_failed"      // last auth attempt failed
 	PhaseOffline         = "offline"          // network unreachable / session lost, no auth result yet
 	PhaseStopped         = "stopped"          // worker exited
+	PhasePartial         = "partial"          // 多线：部分线路已登录（Lines 里有逐线状态）
 )
+
+// LineStatus 是聚合状态（多线/多账号）中单条线路的摘要，写入聚合状态文件，
+// 供健康检查 CLI / 管理页 / 诊断包读取（它们可能是独立进程）。
+type LineStatus struct {
+	Name            string    `json:"name"`
+	Interface       string    `json:"interface,omitempty"`
+	Weight          int       `json:"weight,omitempty"`
+	Phase           string    `json:"phase"`
+	LoggedIn        bool      `json:"logged_in"`
+	UserIP          string    `json:"user_ip,omitempty"`
+	LastAuthSuccess time.Time `json:"last_auth_success,omitempty"`
+	LastAuthError   string    `json:"last_auth_error,omitempty"`
+	LastHeartbeat   time.Time `json:"last_heartbeat,omitempty"`
+	HeartbeatFails  int       `json:"heartbeat_fails,omitempty"`
+	AuthAttempts    int       `json:"auth_attempts"`
+	AuthSuccesses   int       `json:"auth_successes"`
+	AuthFailures    int       `json:"auth_failures"`
+	Verdict         Verdict   `json:"verdict"`
+}
 
 // Verdict states returned by Snapshot.Verdict.
 const (
@@ -71,6 +91,9 @@ type Snapshot struct {
 	// Recent holds the last few non-routine lifecycle/log lines
 	// ("01-02 15:04:05 [level] message"), most recent last.
 	Recent []string `json:"recent,omitempty"`
+
+	// Lines 多线/多账号聚合时各线路摘要（单线模式为空）。
+	Lines []LineStatus `json:"lines,omitempty"`
 }
 
 // Verdict is the human-facing judgement derived from a Snapshot.
@@ -443,7 +466,12 @@ func (s Snapshot) Verdict(now time.Time, staleAfter time.Duration) Verdict {
 				d += fmt.Sprintf("（间隔 %ds）", s.HeartbeatInterval)
 			}
 			d += fmt.Sprintf("；累计尝试 %d 次，成功 %d 次", s.AuthAttempts, s.AuthSuccesses)
-			return Verdict{State: StateLoggedIn, Label: "已登录成功", Detail: d, OK: true}
+			label := "已登录成功"
+			if len(s.Lines) > 0 {
+				d += "；线路: " + summarizeLines(s.Lines)
+				label = fmt.Sprintf("已登录成功（%d/%d 线路）", countLoggedIn(s.Lines), len(s.Lines))
+			}
+			return Verdict{State: StateLoggedIn, Label: label, Detail: d, OK: true}
 		}
 		return Verdict{State: StateUnknown, Label: "状态不一致", Detail: "phase=online 但 logged_in=false", Warn: true}
 
@@ -484,6 +512,15 @@ func (s Snapshot) Verdict(now time.Time, staleAfter time.Duration) Verdict {
 		}
 		return Verdict{State: StateStarting, Label: "启动中", Detail: d}
 
+	case PhasePartial:
+		ok := countLoggedIn(s.Lines)
+		d := fmt.Sprintf("%s；%d/%d 条线路已登录（未登录线路不参与流量分配）", base, ok, len(s.Lines))
+		if len(s.Lines) > 0 {
+			d += "；" + summarizeLines(s.Lines)
+		}
+		return Verdict{State: StateDegraded, Label: fmt.Sprintf("部分线路已登录（%d/%d）", ok, len(s.Lines)),
+			Detail: d, Warn: true}
+
 	case PhaseStopped:
 		d := fmt.Sprintf("%s；自动登录进程已停止", base)
 		if s.LastAuthError != "" {
@@ -504,4 +541,39 @@ func dash(s string) string {
 		return "-"
 	}
 	return s
+}
+
+func countLoggedIn(lines []LineStatus) int {
+	n := 0
+	for _, l := range lines {
+		if l.LoggedIn {
+			n++
+		}
+	}
+	return n
+}
+
+// summarizeLines 把逐线状态压成一行可读文本："wan=已登录(user_ip) / wan2=登录失败"。
+func summarizeLines(lines []LineStatus) string {
+	parts := make([]string, 0, len(lines))
+	for _, l := range lines {
+		name := l.Name
+		if l.Interface != "" && l.Interface != l.Name {
+			name += "(" + l.Interface + ")"
+		}
+		var st string
+		switch {
+		case l.LoggedIn:
+			st = "已登录"
+			if l.UserIP != "" {
+				st += " " + l.UserIP
+			}
+		case l.Verdict.Label != "":
+			st = l.Verdict.Label
+		default:
+			st = l.Phase
+		}
+		parts = append(parts, name+"="+st)
+	}
+	return strings.Join(parts, " / ")
 }

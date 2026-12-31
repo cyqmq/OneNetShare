@@ -15,7 +15,7 @@
 
 | 文件 | 说明 |
 |---|---|
-| `oneshare-proxy_1.0.0-r7_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk` | 安装包（opkg，v1.1.4） |
+| `oneshare-proxy_1.0.0-r8_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk` | 安装包（opkg，v1.1.4） |
 | `deploy.md` | 本文档 |
 
 安装包内容：
@@ -25,7 +25,8 @@
 - `/etc/oneshare/oneshare-iptables.sh`（iptables 规则脚本，start/stop/status）
 - `/usr/lib/lua/luci/controller/oneshare.lua` + `view/oneshare.htm`（LuCI 21.02 Lua 页面）
 - 钩子：`postinst`（注册 fw3 include + 重载防火墙 + 重启服务 + 清 LuCI 缓存）、
-  `prerm`（停服务）、`postrm`（删 include 段 + 清 iptables 链 + 删配置/日志 + 重载防火墙）
+  `prerm`（停服务）、`postrm`（删 include 段 + 清 iptables 链 + 删配置/日志 + 重载防火墙；
+  多线时还会删 `osdev_*`/`osline_*` 网络段、从防火墙 wan 区域移除虚拟 WAN 并重载网络/防火墙）
 
 依赖：仅 `libc`（fw3 系统默认已装 iptables）。
 `iptables-mod-ipopt`（提供 TTL target）改为**可选推荐**：很多 21.02/QSDK 定制固件的软件源里没有
@@ -39,10 +40,10 @@
 
 ```sh
 # 电脑 → 路由器
-scp oneshare-proxy_1.0.0-r7_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk root@192.168.x.1:/tmp/
+scp oneshare-proxy_1.0.0-r8_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk root@192.168.x.1:/tmp/
 
 # 路由器上：直接装包本体（硬依赖只有 libc）
-opkg install /tmp/oneshare-proxy_1.0.0-r7_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk
+opkg install /tmp/oneshare-proxy_1.0.0-r8_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk
 
 # 可选：若软件源可用，再补装 TTL target 模块（让 TTL 归一化生效）
 opkg update && opkg install iptables-mod-ipopt
@@ -54,7 +55,7 @@ opkg update && opkg install iptables-mod-ipopt
   `/etc/init.d/oneshare restart`（或防火墙 reload）会自动补齐 TTL 规则。
 - 如确遇架构不匹配（`opkg print-architecture` 查看本机实际架构，AX3000 应为
   `arm_cortex-a7_neon-vfpv4`），可强制安装：
-  `opkg install --force-architecture /tmp/oneshare-proxy_1.0.0-r7_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk`。
+  `opkg install --force-architecture /tmp/oneshare-proxy_1.0.0-r8_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk`。
 
 安装后 `postinst` 会自动：写 `/etc/config/firewall` 的 `firewall.oneshare` include 段
 → 重载防火墙 → 启动服务 → 清 LuCI 缓存。
@@ -105,6 +106,144 @@ UDP 443 丢弃逼回 TCP，IPv6 转发被丢弃。
 
 ---
 
+## 4.5 多线带宽叠加：一账号双终端 / 多账号多拨（r8 新增）
+
+适用场景：校园网**一账户可同时在线两个终端**，每个终端限速 20Mbps；AX3000 的 WAN/LAN 都是千兆口。
+
+原理：在同一个物理 WAN 上用 **macvlan** 虚拟出第二个 WAN（不同 MAC → 各自 DHCP 拿到独立 IP → 学校视为第二台终端），
+每条线路各自跑一套 esurfing 自动认证 + 心跳（默认沿用同一账号 = 一账号双终端，也可配置多账号），
+proxy 对每一条**新 TCP 出站连接**按权重（`weighted_rr` 平滑加权轮询）轮流用 `SO_BINDTODEVICE` 绑到不同线路，
+实现**连接级**负载均衡 / 带宽叠加：多线程下载、多文件、多标签页并发可以接近 2×20M；
+**单条 TCP 连接**仍只走一条线，受单终端 20M 限速，单线程下载不会叠加。
+
+### 4.5.1 先装依赖（AX3000 21.02）
+
+```sh
+opkg update
+opkg install kmod-macvlan ip-full
+# 确认内核支持 macvlan（有输出即可；没有则依赖安装失败时看下面的备选）
+lsmod | grep macvlan || modprobe macvlan
+```
+
+> 若软件源里没有 `kmod-macvlan` / `ip-full`：本包依然能装；自动建接口会失败并写日志
+> （`logread | grep multiline-setup`），此时可按 4.5.4 手动建 `wan2` 并把 `"setup_macvlan": false`。
+> 也可退用「方案 A」：AX3000 改双 WAN 口（WAN + 一个 LAN 改 WAN）或用两台路由器 + mwan3。
+
+### 4.5.2 最简配置（同一账号双终端）
+
+1. 先确认物理 WAN 设备名：`ip route | grep default`（AX3000 常见 `eth0.2` 或 `wan`；配置写 `wan` 时程序会自动解析成默认路由设备）。
+2. 编辑 `/etc/oneshare/config.json`（已填好 `auth.username` / `auth.password`），把 `multiline` 改成：
+
+```json
+"multiline": {
+  "enabled": true,
+  "setup_macvlan": true,
+  "parent_interface": "wan",
+  "virtual_interfaces": ["wan2"],
+  "macvlan_mode": "bridge",
+  "strategy": "weighted_rr",
+  "require_auth": true,
+  "weights": {}
+}
+```
+
+3. 重启服务：`/etc/init.d/oneshare restart`
+   - 程序自动用 `uci` 写入 `osdev_wan2`（macvlan 设备，MAC 由父口派生、本地管理地址）与 `osline_wan2`
+     （DHCP、metric 20、peerdns=0），把 `wan2` 加入防火墙 `wan` 区域（NAT/masquerade 与转发才会覆盖它），
+     然后 `/etc/init.d/network reload` 拉起接口并取 IP；
+   - 认证线路自动派生为两条：物理 WAN（`wan`，自动解析为实际设备）+ `wan2`，都继承顶层 `auth.username/password`，
+     各自独立会话/心跳/状态文件；
+   - 已存在且已有 IPv4 的虚拟接口会跳过重建（重复重启服务不会反复重载网络）。
+
+也可以直接打开管理页 `http://<路由器IP>:18090/` →「配置」区：把「多线聚合开关」设为启用、虚拟 WAN 填 `wan2`，保存后点「重启服务」。
+
+### 4.5.3 多账号 / 自定义线路与权重
+
+`auth.lines` 可显式列出每条线（每行可单独账号密码；不填账号/密码则继承顶层 `auth.*`）：
+
+```json
+"auth": {
+  "enabled": true,
+  "provider": "esurfing",
+  "username": "默认账号",
+  "password": "默认密码",
+  "lines": [
+    { "name": "line1", "bind_interface": "eth0.2", "weight": 1 },
+    { "name": "line2", "bind_interface": "wan2",   "weight": 1 }
+  ]
+}
+```
+
+- `bind_interface` 用真实接口名；多账号就把各自的 `username` / `password` 写进对应行（`weight` 按带宽比例，如 2 比 1）。
+- 只写一条重点：**同一账号双终端不需要写 `auth.lines`**——`multiline.enabled=true` 且 `auth.lines` 为空时，
+  自动按 `parent_interface`（实际解析为默认路由设备）+ `virtual_interfaces` 派生两条线并继承顶层账号密码。
+- 管理页的「认证线路」文本框格式：`名称|接口|账号|密码|权重`（每行一条；密码填 `***` 或留空表示不修改/继承）。
+
+### 4.5.4 手动创建虚拟 WAN（`setup_macvlan: false` 或自动创建失败时）
+
+```sh
+# 把下面的 eth0.2 换成 `ip route | grep default` 看到的物理 WAN 设备名；MAC 用本地管理地址即可
+uci set network.osdev_wan2=device
+uci set network.osdev_wan2.type=macvlan
+uci set network.osdev_wan2.ifname=eth0.2
+uci set network.osdev_wan2.name=wan2
+uci set network.osdev_wan2.mode=bridge
+uci set network.osdev_wan2.macaddr=02:11:22:33:44:55
+uci set network.osline_wan2=interface
+uci set network.osline_wan2.proto=dhcp
+uci set network.osline_wan2.ifname=wan2
+uci set network.osline_wan2.metric=20
+uci set network.osline_wan2.peerdns=0
+uci set network.osline_wan2.defaultroute=1
+uci commit network
+# 先 `uci show firewall | grep "name='wan'"` 确认 wan 区域的 @zone[N] 编号
+uci add_list firewall.@zone[1].network=wan2
+uci commit firewall
+/etc/init.d/network reload
+/etc/init.d/firewall reload
+```
+
+（AX3000 21.02 用 `option ifname`；22.03+ 的 netifd 改为 `option device`。）
+自动创建流程也可单独触发（要求 `setup_macvlan: true`，不会启动/重启服务）：
+`/usr/bin/oneshare-proxy -config /etc/oneshare/config.json -multiline-setup start`
+（清理：同一命令把 `start` 换成 `stop`）。
+
+### 4.5.5 验证
+
+```sh
+# 1) 虚拟接口存在、有独立 MAC/IP，且默认路由有两条（metric 10 与 20）
+ip -d link show wan2
+ip addr show wan2
+ip -4 route show default
+# 2) uci 与防火墙区域
+uci show network | grep -E 'osdev_|osline_'
+uci show firewall | grep -E 'network=.*wan2'
+# 3) 每条线路认证状态（应看到两条 auth_line=... 且 logged_in=true）
+/usr/bin/oneshare-proxy -config /etc/oneshare/config.json -health | grep -E 'multiline|auth_line|auth_login'
+curl -s http://127.0.0.1:18090/api/auth
+curl -s http://127.0.0.1:18090/api/multiline
+curl -s http://127.0.0.1:18089/status | grep -E 'auth_line=|multiline'
+# 4) 日志
+logread | grep -E 'multiline|line:' | tail
+# 5) 叠加效果（在连路由器的电脑上对比单连接/多连接下载）
+curl -L -o /dev/null https://<大文件URL>                # 单线程：约 20M（受单终端限速）
+aria2c -x16 -s16 -k1M https://<大文件URL>              # 多连接：明显高于 20M（接近 40M）
+# 管理页「多线聚合」卡片可看每条线 conns / active / ↑↓ 字节数；均衡时两条线都有流量
+```
+
+### 4.5.6 注意 / 风险
+
+- **单连接不叠加**：一条 TCP 连接只绑一条线，单线程下载仍约 20M；叠加需要多连接（多线程下载、多标签、多应用并发）。
+- 学校若限制「同一账号同时在线终端数 = 1」或按 MAC 绑定：第二条线会认证失败，
+  `require_auth=true`（默认）下不会把流量分给失败线路，原单线照常工作，不会比原来更差。
+- 学校按 IP / MAC 计终端时，macvlan 子接口有独立 MAC 与独立 DHCP IP，通常会被算作第二台终端。
+- 下线/卸载：`postrm` 会自动删除 `osdev_*` / `osline_*` 配置段、从防火墙区域移除 `wan2`、重载网络与防火墙；
+  也可在卸载前手动执行 `/usr/bin/oneshare-proxy -config /etc/oneshare/config.json -multiline-setup stop`。
+- 健康检查新增 `multiline`（逐线 IPv4 / 默认路由 / 登录是否就绪）与 `auth_line_<名称>`（逐线登录判定）；
+  诊断包新增 `auth-lines.json`、`multiline.json`、`lines/oneshare-auth-state-*.json`，`system.txt` 含 `ip -d link`、`ip rule`、`/etc/config/network`。
+
+---
+
 ## 5. 健康检查项（Linux 通用 + iptables 版）
 
 | 项 | 含义 |
@@ -113,6 +252,8 @@ UDP 443 丢弃逼回 TCP，IPv6 转发被丢弃。
 | `dns_upstream/dns_resolve/upstream_reach` | DNS 上游（非 1.1.1.1）与实际解析/连通 |
 | `default_route` | WAN 默认路由与出口 IPv4（无 WAN 直接 FAIL） |
 | `auth` / `auth_login` | 自动登录配置 / 登录结果判定（已登录成功 / 登录失败原因 / 离线…） |
+| `auth_line_<名称>` | 多线/多账号时每条线路的登录判定（`[PASS]` 已登录 / `[FAIL]` 登录失败 / `[WARN]` …） |
+| `multiline` / `multiline_<接口>` | 多线聚合：各线 IPv4 / 默认路由 / 登录是否就绪；虚拟接口是否已创建；未启用时显示 INFO |
 | `deviceforge` | 防检测开关（headers/DNS/NTP/captive） |
 | `ipt_redirect` | `ONESHARE_NAT`（nat PREROUTING）REDIRECT → 18080 且已挂跳转 |
 | `ipt_ttl` | `ONESHARE_TTL`（mangle POSTROUTING）TTL target 且已挂跳转 |

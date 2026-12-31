@@ -4,12 +4,17 @@
 >
 > | 平台 | 固件/防火墙 | 包 | 目录 |
 > |---|---|---|---|
-> | 斐讯 N1（iStoreOS 25.12.5，aarch64，主路由 + 自带 Wi-Fi） | apk + fw4/nftables | `oneshare-proxy_1.0.0-r4_istoreos25.12_fw4-nftables.apk` | `n1/deploy.md` |
-> | Redmi AX3000（IPQ5018 ARMv7，OpenWrt 21.02.7，主路由） | opkg + fw3/iptables | `oneshare-proxy_1.0.0-r7_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk` | `ax3000/deploy.md` |
+> | 斐讯 N1（iStoreOS 25.12.5，aarch64，主路由 + 自带 Wi-Fi） | apk + fw4/nftables | `oneshare-proxy_1.0.0-r5_istoreos25.12_fw4-nftables.apk` | `n1/deploy.md` |
+> | Redmi AX3000（IPQ5018 ARMv7，OpenWrt 21.02.7，主路由） | opkg + fw3/iptables | `oneshare-proxy_1.0.0-r8_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk` | `ax3000/deploy.md` |
 >
 > 两者共用同一个 proxy 内核（透明代理/防检测/esurfing 自动登录+监控/健康检查/诊断导出/管理页
 > :18090/LuCI 页面），区别只在打包与防火墙规则实现（nft 链 vs iptables 链）与二进制架构
 > （linux/arm64 vs linux/armv7；Windows 交叉编译，静态无 libc 依赖）。
+>
+> **多线叠加（一账号双终端 / 多账号多拨）**：r5 apk（N1）与 r8 ipk（AX3000）起内置，
+> 通过 macvlan 虚拟第二个 WAN（不同 MAC/独立 DHCP IP）+ 每条线独立自动认证/心跳 + 透明代理
+> 出站连接按权重轮流绑定线路，实现连接级带宽叠加。配置与验证见 `n1/deploy.md` 11.5 节、
+> `ax3000/deploy.md` 4.5 节。单条 TCP 仍受每终端 20M 限速，需多连接下载才能叠加。
 
 > 背景：Windows 移动热点方案卡在 WinNAT（winnat.sys）反向 un-NAT 坏——v6.3 实锤
 > WinDivert 抓不到手机包（WinNAT 在 WFP FORWARD 层之前 SNAT）。防检测必须在代理层

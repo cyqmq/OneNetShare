@@ -47,6 +47,21 @@ func DialTimeout(network, address string, timeout time.Duration) (net.Conn, erro
 	return d.Dial(network, address)
 }
 
+// DialBound dials with the socket bound to a specific interface (SO_BINDTODEVICE on
+// Linux) and a specific source IP. Used by the multiline load balancer so each
+// new outbound connection leaves through the chosen WAN line (different MAC/IP).
+func DialBound(network, address string, timeout time.Duration, ifName string, localIP net.IP) (net.Conn, error) {
+	d := &net.Dialer{Timeout: timeout, Control: boundControl(ifName)}
+	if localIP != nil {
+		if network == "udp" || network == "udp4" {
+			d.LocalAddr = &net.UDPAddr{IP: localIP}
+		} else {
+			d.LocalAddr = &net.TCPAddr{IP: localIP}
+		}
+	}
+	return d.Dial(network, address)
+}
+
 func isLoopbackAddress(address string) bool {
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {

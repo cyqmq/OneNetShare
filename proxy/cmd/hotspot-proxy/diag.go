@@ -9,16 +9,16 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
 
 	"hotspot-proxy/internal/auth"
 	"hotspot-proxy/internal/config"
+	"hotspot-proxy/internal/multiline"
 )
-
-// authStaleAfter: 自动登录状态文件超过这段时间未更新即视为过期（进程可能已停）。
-const authStaleAfter = 5 * time.Minute
 
 // healthItem 是健康检查的一项结果。
 type healthItem struct {
@@ -121,34 +121,126 @@ func runHealthCheck(configPath string) string {
 	}
 
 	// --- 5. 自动登录（auth）---
+	authLines := cfg.EffectiveAuthLines()
+	authConfigured := 0
+	for _, l := range authLines {
+		if strings.TrimSpace(l.Username) != "" && strings.TrimSpace(l.Password) != "" {
+			authConfigured++
+		}
+	}
+	snap, snapErr := currentAuthSnapshot()
 	if cfg.Auth.Enabled {
-		if cfg.Auth.Username != "" && cfg.Auth.Password != "" {
-			add("auth", "PASS", fmt.Sprintf("provider=%s 已配置用户名/密码", cfg.Auth.Provider))
+		if authConfigured > 0 {
+			if len(authLines) > 1 {
+				add("auth", "PASS", fmt.Sprintf("provider=%s 已配置 %d 条线路（%d 条有账号密码）", cfg.Auth.Provider, len(authLines), authConfigured))
+			} else {
+				add("auth", "PASS", fmt.Sprintf("provider=%s 已配置用户名/密码", cfg.Auth.Provider))
+			}
 			// 5b. 登录结果判定：proxy 进程把自动登录状态写到 /tmp/oneshare-auth-state.json
-			if snap, serr := auth.LoadSnapshot(auth.DefaultStatePath()); serr != nil || snap == nil {
+			if snapErr != nil || snap == nil {
 				add("auth_login", "WARN", "未找到自动登录运行状态（proxy 未运行或尚未写入状态文件）")
 			} else if !snap.Enabled || !snap.Configured {
 				add("auth_login", "WARN", "状态文件显示自动登录未启用/未配置（改完配置需重启服务）")
 			} else {
 				v := snap.Verdict(time.Now(), authStaleAfter)
-				st := "INFO"
-				switch v.State {
-				case auth.StateLoggedIn, auth.StateOnlineUnmanaged:
-					st = "PASS"
-				case auth.StateInProgress, auth.StateStarting:
-					st = "INFO"
-				case auth.StateAuthFailed, auth.StateOffline:
-					st = "FAIL"
-				default:
-					st = "WARN"
+				add("auth_login", authVerdictStatus(v.State), v.Label+"："+v.Detail)
+				// 多线/多账号：逐线状态
+				for _, ls := range snap.Lines {
+					lv := ls.Verdict
+					if lv.State == "" {
+						lv = snapLineVerdict(ls)
+					}
+					name := ls.Name
+					if ls.Interface != "" && ls.Interface != ls.Name {
+						name += "(" + ls.Interface + ")"
+					}
+					detail := lv.Label
+					if lv.Detail != "" {
+						detail += "：" + lv.Detail
+					}
+					add("auth_line_"+ls.Name, authVerdictStatus(lv.State), name+" "+detail)
 				}
-				add("auth_login", st, v.Label+"："+v.Detail)
 			}
 		} else {
 			add("auth", "WARN", "enabled=true 但 username/password 为空（填了才会自动登录）")
 		}
 	} else {
 		add("auth", "INFO", "未启用（config.auth.enabled=false）")
+	}
+
+	// --- 5c. 多线聚合（macvlan 虚拟 WAN + 连接级负载均衡）---
+	if cfg.Multiline.Enabled {
+		mlines := cfg.EffectiveAuthLines()
+		if len(mlines) < 2 {
+			add("multiline", "WARN", "multiline.enabled=true 但生效线路不足 2 条（检查 multiline.virtual_interfaces 或 auth.lines）")
+		} else {
+			needAuth := cfg.Multiline.IsRequireAuth() && cfg.Auth.Enabled
+			ready := 0
+			var parts []string
+			for _, l := range mlines {
+				iface := l.BindInterface
+				if iface == "" || iface == "sys_default" || iface == cfg.Multiline.ParentInterface {
+					if d := multiline.DefaultRouteInterface(); d != "" {
+						iface = d
+					}
+				}
+				ip := multiline.InterfaceIPv4(iface)
+				hasRoute := false
+				if ip != nil {
+					if out, e := exec.Command("ip", "-4", "route", "show", "default", "dev", iface).CombinedOutput(); e == nil && strings.TrimSpace(string(out)) != "" {
+						hasRoute = true
+					}
+				}
+				authOK := true
+				if needAuth {
+					authOK = false
+					if snap != nil {
+						for _, ls := range snap.Lines {
+							if ls.Name == l.Name || ls.Interface == iface {
+								authOK = ls.LoggedIn
+								break
+							}
+						}
+					}
+				}
+				state := "不可用"
+				if ip != nil && hasRoute {
+					state = "就绪"
+					if authOK {
+						ready++
+					}
+				} else if ip != nil {
+					state = "无默认路由"
+				} else {
+					state = "无 IPv4（接口未创建/DHCP 失败）"
+				}
+				ipStr := "-"
+				if ip != nil {
+					ipStr = ip.String()
+				}
+				parts = append(parts, fmt.Sprintf("%s(%s, %s, w=%d, auth=%v, %s)", l.Name, iface, ipStr, l.Weight, authOK, state))
+			}
+			detail := fmt.Sprintf("策略=%s 可用线路 %d/%d：", cfg.Multiline.Strategy, ready, len(mlines)) + strings.Join(parts, "；")
+			switch {
+			case ready == len(mlines):
+				add("multiline", "PASS", detail)
+			case ready > 0:
+				add("multiline", "WARN", detail)
+			default:
+				add("multiline", "FAIL", detail)
+			}
+			if cfg.Multiline.SetupMacvlan {
+				for _, v := range cfg.Multiline.VirtualInterfaces {
+					if multiline.InterfaceExists(v) {
+						add("multiline_"+v, "PASS", "虚拟 WAN 接口 "+v+" 已存在")
+					} else {
+						add("multiline_"+v, "FAIL", "虚拟 WAN 接口 "+v+" 不存在（缺 kmod-macvlan？看日志 logread | grep multiline-setup；或在管理页保存配置后重启服务）")
+					}
+				}
+			}
+		}
+	} else {
+		add("multiline", "INFO", "未启用（config.multiline.enabled=false）")
 	}
 
 	// --- 6. 防检测开关 ---
@@ -352,13 +444,32 @@ func exportDiag(configPath, outPath string) (string, error) {
 		add("config.json", sanitizeConfig(raw))
 	}
 
-	// 自动登录运行状态（判断是否登录成功；进程内快照优先，其次状态文件）
-	if mon := authMon.Load(); mon != nil {
-		if b, merr := json.MarshalIndent(mon.Snapshot(), "", "  "); merr == nil {
+	// 自动登录运行状态（判断是否登录成功；多线时含逐线 Lines 摘要；优先内存快照）
+	if g := authGroup.Load(); g != nil {
+		if b, merr := json.MarshalIndent(g.Snapshot(), "", "  "); merr == nil {
 			add("auth-status.json", append(b, '\n'))
 		}
+		add("auth-lines.json", []byte(formatAuthLinesJSON(g.Lines())))
 	} else if raw, rerr := os.ReadFile(auth.DefaultStatePath()); rerr == nil {
 		add("auth-status.json", raw)
+	}
+	// 多线逐线状态文件（oneshare-auth-state-<line>.json）
+	if dir := filepath.Dir(auth.DefaultStatePath()); dir != "" {
+		if entries, e := os.ReadDir(dir); e == nil {
+			for _, ent := range entries {
+				name := ent.Name()
+				if strings.HasPrefix(name, "oneshare-auth-state-") && strings.HasSuffix(name, ".json") {
+					if raw, rerr := os.ReadFile(filepath.Join(dir, name)); rerr == nil {
+						add("lines/"+name, raw)
+					}
+				}
+			}
+		}
+	}
+	if d := multiDialer.Load(); d != nil {
+		if b, merr := json.MarshalIndent(d.Stats(), "", "  "); merr == nil {
+			add("multiline.json", append(b, '\n'))
+		}
 	}
 
 	// 日志文件
@@ -391,7 +502,11 @@ func exportDiag(configPath, outPath string) (string, error) {
 	cmds := [][]string{
 		{"ip", "addr"},
 		{"ip", "route"},
+		{"ip", "-d", "link", "show"},
+		{"ip", "route", "show", "table", "all"},
+		{"ip", "rule"},
 		{"cat", "/etc/openwrt_release"},
+		{"cat", "/etc/config/network"},
 		{"nft", "list", "ruleset"},
 		{"iptables-save"},
 		{"ip6tables-save"},
@@ -458,15 +573,91 @@ func flagPassed(name string) bool {
 
 // sanitizeConfig 把配置里的密码/敏感值打码。
 func sanitizeConfig(raw []byte) []byte {
-	s := string(raw)
-	if i := strings.Index(s, "\"password\""); i >= 0 {
-		if j := strings.Index(s[i:], ":"); j >= 0 {
-			if k := strings.Index(s[i+j:], ","); k >= 0 {
-				head := s[:i+j]
-				tail := s[i+j+k:]
-				s = head + `: "***"` + tail
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		// 非合法 JSON：退回逐字段文本替换
+		s := string(raw)
+		for _, key := range []string{"password", "password_dpapi", "secret", "token"} {
+			re := regexp.MustCompile(`("` + key + `"\s*:\s*)"(?:[^"\\]|\\.)*"`)
+			s = re.ReplaceAllString(s, `${1}"***"`)
+		}
+		return []byte(s)
+	}
+	maskSecrets(v)
+	out, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return raw
+	}
+	return append(out, '\n')
+}
+
+// maskSecrets 递归把配置 JSON 中所有 password/secret/token 字符串字段替换为 ***
+// （多线 auth.lines[].password 也会被逐条打码）。
+func maskSecrets(v any) {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, val := range t {
+			lk := strings.ToLower(k)
+			if strings.Contains(lk, "password") || strings.Contains(lk, "secret") || lk == "token" {
+				if _, isStr := val.(string); isStr {
+					t[k] = "***"
+					continue
+				}
 			}
+			maskSecrets(val)
+		}
+	case []any:
+		for _, it := range t {
+			maskSecrets(it)
 		}
 	}
-	return []byte(s)
+}
+
+// currentAuthSnapshot 返回当前自动登录状态：优先进程内线路组快照，其次状态文件。
+func currentAuthSnapshot() (*auth.Snapshot, error) {
+	if g := authGroup.Load(); g != nil {
+		s := g.Snapshot()
+		return &s, nil
+	}
+	return auth.LoadSnapshot(auth.DefaultStatePath())
+}
+
+func authVerdictStatus(state string) string {
+	switch state {
+	case auth.StateLoggedIn, auth.StateOnlineUnmanaged:
+		return "PASS"
+	case auth.StateInProgress, auth.StateStarting:
+		return "INFO"
+	case auth.StateAuthFailed, auth.StateOffline:
+		return "FAIL"
+	default:
+		return "WARN"
+	}
+}
+
+// snapLineVerdict 对状态文件里缺少 Verdict 的逐线条目按快照字段重新判定。
+func snapLineVerdict(ls auth.LineStatus) auth.Verdict {
+	ps := auth.Snapshot{
+		Enabled:         true,
+		Configured:      true,
+		Phase:           ls.Phase,
+		LoggedIn:        ls.LoggedIn,
+		UserIP:          ls.UserIP,
+		LastAuthSuccess: ls.LastAuthSuccess,
+		LastAuthError:   ls.LastAuthError,
+		LastHeartbeat:   ls.LastHeartbeat,
+		HeartbeatFails:  ls.HeartbeatFails,
+		AuthAttempts:    ls.AuthAttempts,
+		AuthSuccesses:   ls.AuthSuccesses,
+		AuthFailures:    ls.AuthFailures,
+	}
+	return ps.Verdict(time.Now(), authStaleAfter)
+}
+
+func formatAuthLinesJSON(lines []auth.LineState) string {
+	b, err := json.MarshalIndent(lines, "", "  ")
+	if err != nil {
+		return "[]\n"
+	}
+	return string(append(b, '\n'))
 }

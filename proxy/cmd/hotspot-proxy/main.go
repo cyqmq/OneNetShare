@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,6 +28,7 @@ import (
 	_ "hotspot-proxy/internal/esurfing"
 	"hotspot-proxy/internal/headers"
 	"hotspot-proxy/internal/monitor"
+	"hotspot-proxy/internal/multiline"
 	"hotspot-proxy/internal/outboundguard"
 	"hotspot-proxy/internal/proxy"
 	"hotspot-proxy/internal/routes"
@@ -34,13 +36,20 @@ import (
 	"hotspot-proxy/internal/version"
 )
 
+// authStaleAfter 自动登录状态文件超过这段时间未更新即视为过期（进程可能已停）。
+const authStaleAfter = 5 * time.Minute
+
 var processStartedAt = time.Now()
 var configReloads atomic.Uint64
 var lastConfigReload atomic.Int64
 
-// authMon 自动登录监控器（管理页 /api/auth、/status、诊断导出共用；未启用时也为非 nil，
-// phase=disabled）。健康检查 CLI 是独立进程，读 auth.DefaultStatePath() 的状态文件。
-var authMon atomic.Pointer[auth.Monitor]
+// authGroup 自动登录线路组（单线时为传统单 Monitor 行为；多线/多账号时每线独立
+// 认证+监控，聚合状态写入 auth.DefaultStatePath()）。管理页 /api/auth、/status、
+// 诊断导出共用；健康检查 CLI 是独立进程，读状态文件。
+var authGroup atomic.Pointer[auth.Group]
+
+// multiDialer 多线聚合出站拨号器（按权重把新 TCP 连接绑定到各 WAN 线路）。
+var multiDialer atomic.Pointer[multiline.Dialer]
 
 // logSink 把 auth 框架事件路由到主日志（[auth:<level>] 前缀）。
 type logSink struct{ logger *log.Logger }
@@ -148,6 +157,7 @@ func main() {
 	dumpConfig := flag.Bool("dump-config", false, "输出默认配置模板到 stdout")
 	health := flag.Bool("health", false, "运行健康检查并输出报告")
 	exportDiagPath := flag.String("export-diag", "", "导出诊断包(zip)到指定路径（传空自动命名）")
+	multilineSetup := flag.String("multiline-setup", "", "按配置创建/删除多线聚合虚拟 WAN：start|stop（执行后退出，init 脚本调用）")
 	flag.Parse()
 
 	if *showVersion {
@@ -173,6 +183,19 @@ func main() {
 	}
 
 	path := config.ResolveConfigPath(*configPath)
+	if *multilineSetup != "" {
+		setupLogger := log.New(os.Stdout, "", log.LstdFlags)
+		l, lerr := config.NewLoader(path, nil)
+		if lerr != nil {
+			fmt.Fprintln(os.Stderr, "加载配置失败:", lerr)
+			os.Exit(1)
+		}
+		if serr := multiline.SetupMultiline(l.Get(), setupLogger, *multilineSetup); serr != nil {
+			fmt.Fprintln(os.Stderr, "多线虚拟 WAN 配置失败:", serr)
+			os.Exit(1)
+		}
+		return
+	}
 	var logger *log.Logger
 	cfg0, err := config.LoadRaw(path)
 	if err == nil {
@@ -214,6 +237,9 @@ func main() {
 			outbound.Reload(c.OutboundGuard)
 			logger.Printf("出站封堵: %s", outbound.Stats().Format())
 		}
+		if d := multiDialer.Load(); d != nil {
+			d.SetConfig(c, multiline.ResolveLines(c))
+		}
 		identity := config.CheckIdentity(c)
 		for i := range identity.Issues {
 			logger.Printf("[probe][画像一致性] %s", identity.IssueLine(i))
@@ -229,41 +255,39 @@ func main() {
 
 	cfg := loader.Get()
 
-	// 校园网自动认证（框架 + 插件）：启用后保持宿主校园网会话在线，掉线/被踢自动重认证。
+	// 校园网自动认证（框架 + 插件），支持多线/多账号：每条生效线路一个独立
+	// provider worker + Monitor（独立会话/状态文件），同账号多线即“一账号双终端”。
 	// provider 由 cfg.Auth.Provider 选择（默认 "esurfing"）；与共享检测层
 	// （DeviceForge/Portal 封堵）相互独立。
 	//
 	// Monitor 作为 Sink 跟踪登录状态（是否登录成功/失败原因/最近心跳/累计次数），
-	// 状态落盘到 /tmp/oneshare-auth-state.json 供健康检查 CLI 与诊断包读取。
-	{
-		configured := cfg.Auth.Username != "" && cfg.Auth.Password != ""
-		mon := auth.NewMonitor(auth.DefaultStatePath(), logSink{logger})
-		mon.Configure(cfg.Auth.Enabled, configured, cfg.Auth.Provider)
-		authMon.Store(mon)
-		if cfg.Auth.Enabled && configured {
-			authCtx, authCancel := context.WithCancel(context.Background())
-			defer authCancel()
-			sessionsDir := cfg.Auth.SessionsDir
-			if sessionsDir == "" {
-				sessionsDir = filepath.Join(filepath.Dir(path), "esurfing_sessions")
-			}
-			// 把 auth 配置段（含 json 标签）透传给 provider 作为插件专属选项。
-			authRaw, _ := json.Marshal(cfg.Auth)
-			var authOpts map[string]any
-			_ = json.Unmarshal(authRaw, &authOpts)
-			authWorker := auth.NewWorker(auth.Config{
-				Provider:    cfg.Auth.Provider,
-				SessionsDir: sessionsDir,
-				Options:     authOpts,
-			}, mon)
-			go func() {
-				werr := authWorker.Run(authCtx)
-				mon.Stopped(werr)
-				if werr != nil {
-					logger.Printf("[auth] worker 退出: %v", werr)
-				}
-			}()
+	// 单线状态落盘到 /tmp/oneshare-auth-state.json；多线时聚合快照（含 Lines 摘要）
+	// 写到同一路径，逐线明细写 /tmp/oneshare-auth-state-<name>.json，供健康检查 CLI
+	// 与诊断包读取。
+	// 多线聚合：按配置创建/修正 macvlan 虚拟 WAN（需要 kmod-macvlan；
+	// 已存在且有 IPv4 的虚拟接口会跳过，不会因服务重启反复重载网络）。
+	if cfg.Multiline.Enabled && cfg.Multiline.SetupMacvlan {
+		if serr := multiline.SetupMultiline(cfg, logger, "start"); serr != nil {
+			logger.Printf("[multiline-setup] %v", serr)
 		}
+	}
+	startAuthGroup(cfg, path, logger)
+
+	// 多线聚合出站拨号器：把透明代理的新 TCP 连接按权重绑定到各 WAN 线路。
+	{
+		lines := multiline.ResolveLines(cfg)
+		authEnabled := cfg.Auth.Enabled
+		authOK := func(iface string) bool {
+			if !authEnabled {
+				return true
+			}
+			g := authGroup.Load()
+			if g == nil {
+				return false
+			}
+			return g.LineUsable(iface)
+		}
+		multiDialer.Store(multiline.NewDialer(cfg, lines, authOK, logger))
 	}
 
 	if cfg.TUN.Enabled {
@@ -378,6 +402,9 @@ func main() {
 
 		proxyServer := proxy.NewServer(loader, logger, tracker)
 		proxyServer.SetHeaderEngine(headerEngine)
+		if d := multiDialer.Load(); d != nil {
+			proxyServer.SetDialer(d)
+		}
 		go func() {
 			if err := proxyServer.Run(cfg.ListenHTTP); err != nil {
 				logger.Printf("HTTP 代理启动失败: %v", err)
@@ -438,6 +465,9 @@ func runForward(cfg *config.Config, loader *config.Loader, logger *log.Logger, t
 
 	srv := proxy.NewServer(loader, logger, tracker)
 	srv.SetHeaderEngine(headerEngine)
+	if d := multiDialer.Load(); d != nil {
+		srv.SetDialer(d)
+	}
 
 	if cfg.Mode == "forward" && cfg.ListenHTTPS == "" {
 		cfg.ListenHTTPS = "127.0.0.1:18443"
@@ -489,6 +519,80 @@ func runForward(cfg *config.Config, loader *config.Loader, logger *log.Logger, t
 			logger.Printf("收到 %v，退出", sig)
 			stop()
 		}
+	}
+}
+
+// startAuthGroup 构建认证线路组并为每条生效线路启动独立 provider worker。
+//   - 单线（未启用多线且无 auth.lines）：行为与旧版完全一致（状态写默认文件）。
+//   - 多线/多账号：每线独立会话目录（<sessions>/<line>/）+ 独立状态文件，聚合状态写默认文件。
+func startAuthGroup(cfg *config.Config, configPath string, logger *log.Logger) {
+	group := auth.NewGroup(auth.DefaultStatePath(), logSink{logger})
+	group.Configure(cfg.Auth.Enabled, cfg.Auth.Provider)
+	authGroup.Store(group)
+
+	lines := multiline.ResolveAuthLines(cfg)
+	authEnabled := cfg.Auth.Enabled
+	for _, line := range lines {
+		primary := len(lines) == 1
+		opts := map[string]any{}
+		if raw, err := json.Marshal(cfg.Auth); err == nil {
+			_ = json.Unmarshal(raw, &opts)
+		}
+		delete(opts, "lines")
+		if line.Username != "" {
+			opts["username"] = line.Username
+		}
+		if line.Password != "" {
+			opts["password"] = line.Password
+		}
+		if line.UserAgent != "" {
+			opts["user_agent"] = line.UserAgent
+		}
+		if line.DnsAddress != "" {
+			opts["dns_address"] = line.DnsAddress
+		}
+		if line.DetectionURL != "" {
+			opts["detection_url"] = line.DetectionURL
+		}
+		if line.BindInterface != "" && line.BindInterface != "sys_default" {
+			opts["bind_interface"] = line.BindInterface
+		} else {
+			delete(opts, "bind_interface")
+		}
+		weight := line.Weight
+		if weight <= 0 {
+			weight = 1
+		}
+		mon := group.AddLine(auth.LineConfig{
+			Name:      line.Name,
+			Interface: line.BindInterface,
+			Weight:    weight,
+			Provider:  cfg.Auth.Provider,
+			Options:   opts,
+			Primary:   primary,
+		})
+		if !authEnabled || strings.TrimSpace(line.Username) == "" || strings.TrimSpace(line.Password) == "" {
+			continue
+		}
+		sessionsDir := cfg.Auth.SessionsDir
+		if sessionsDir == "" {
+			sessionsDir = filepath.Join(filepath.Dir(configPath), "esurfing_sessions")
+		}
+		if !primary {
+			sessionsDir = filepath.Join(sessionsDir, line.Name)
+		}
+		worker := auth.NewWorker(auth.Config{Provider: cfg.Auth.Provider, SessionsDir: sessionsDir, Options: opts}, mon)
+		go func(name string, m *auth.Monitor, w *auth.Worker) {
+			werr := w.Run(context.Background())
+			m.Stopped(werr)
+			group.Persist()
+			if werr != nil {
+				logger.Printf("[auth] 线路 %s worker 退出: %v", name, werr)
+			}
+		}(line.Name, mon, worker)
+	}
+	if len(lines) > 1 {
+		logger.Printf("[auth] 多线认证已启动: %d 条线路（%s），每线独立会话/心跳；仅已登录线路参与流量分配", len(lines), group.Summary())
 	}
 }
 
@@ -550,12 +654,31 @@ func startStatusServer(loader *config.Loader, logger *log.Logger, stop func(), t
 		fmt.Fprintf(w, "auth_enabled=%v provider=%q providers=%v username_set=%v bind=%q ua=%q check_ms=%d retry_ms=%d sessions=%q detect_url=%q\n",
 			cfg.Auth.Enabled, cfg.Auth.Provider, auth.Names(), cfg.Auth.Username != "", cfg.Auth.BindInterface, cfg.Auth.UserAgent,
 			cfg.Auth.CheckInterval, cfg.Auth.RetryInterval, cfg.Auth.SessionsDir, cfg.Auth.DetectionURL)
-		if mon := authMon.Load(); mon != nil {
-			snap := mon.Snapshot()
-			v := snap.Verdict(time.Now(), 0)
+		if g := authGroup.Load(); g != nil {
+			snap := g.Snapshot()
+			v := snap.Verdict(time.Now(), authStaleAfter)
 			fmt.Fprintf(w, "auth_state=%s login_ok=%v phase=%s user_ip=%q last_ok=%s last_attempt=%s last_err=%q attempts=%d successes=%d failures=%d heartbeat_fails=%d\n",
 				v.State, snap.LoggedIn, snap.Phase, snap.UserIP, rfcOrNever(snap.LastAuthSuccess), rfcOrNever(snap.LastAuthAttempt),
 				snap.LastAuthError, snap.AuthAttempts, snap.AuthSuccesses, snap.AuthFailures, snap.HeartbeatFails)
+			for _, ls := range g.Lines() {
+				lsnap, lv := ls.Snapshot, ls.Verdict
+				fmt.Fprintf(w, "auth_line=%s iface=%q weight=%d state=%s phase=%s logged_in=%v user_ip=%q last_ok=%s last_attempt=%s last_err=%q attempts=%d successes=%d failures=%d heartbeat_fails=%d\n",
+					ls.Name, ls.Interface, ls.Weight, lv.State, lsnap.Phase, lsnap.LoggedIn, lsnap.UserIP,
+					rfcOrNever(lsnap.LastAuthSuccess), rfcOrNever(lsnap.LastAuthAttempt), lsnap.LastAuthError,
+					lsnap.AuthAttempts, lsnap.AuthSuccesses, lsnap.AuthFailures, lsnap.HeartbeatFails)
+			}
+		}
+		if d := multiDialer.Load(); d != nil {
+			ms := d.Stats()
+			fmt.Fprintf(w, "multiline=%v strategy=%s require_auth=%v\n", ms.Enabled, ms.Strategy, ms.RequireAuth)
+			for _, l := range ms.Lines {
+				logged := "-"
+				if l.LoggedIn != nil {
+					logged = strconv.FormatBool(*l.LoggedIn)
+				}
+				fmt.Fprintf(w, "multiline_line=%s iface=%s weight=%d ipv4=%s online=%v logged_in=%s conns=%d fails=%d active=%d bytes_up=%d bytes_down=%d last_error=%q\n",
+					l.Name, l.Interface, l.Weight, l.IPv4, l.Online, logged, l.Conns, l.DialFails, l.Active, l.BytesUp, l.BytesDown, l.LastError)
+			}
 		}
 		fmt.Fprintf(w, "deviceforge=%v target=%s udp=%v dns=%v ntp=%v mdns=%v dhcp=%v captive=%v/%s headers=%v\n",
 			cfg.DeviceForge.Enabled, cfg.DeviceForge.TargetOS, cfg.DeviceForge.UDP.Enabled,

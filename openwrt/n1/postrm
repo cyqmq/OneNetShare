@@ -5,6 +5,33 @@ if [ -n "${IPKG_INSTROOT}" ]; then
 	exit 0
 fi
 fw4 reload 2>/dev/null || true
+# 多线聚合：删除自动创建的 macvlan 虚拟 WAN 配置段（osdev_* / osline_*）并重载网络
+if command -v uci >/dev/null 2>&1 && [ -f /etc/config/firewall ] && [ -f /etc/config/network ]; then
+	fw_changed=0
+	for sec in $(uci -q show network | sed -n 's/^network\.osline_\([^.]*\)=interface$/\1/p'); do
+		vif=$(uci -q get "network.osline_$sec.device" 2>/dev/null || true)
+		[ -n "$vif" ] || vif=$(uci -q get "network.osline_$sec.ifname" 2>/dev/null || true)
+		[ -n "$vif" ] || continue
+		for z in $(uci -q show firewall | sed -n 's/^firewall\.\([^.=]*\)\.name=.*/\1/p'); do
+			uci -q del_list "firewall.$z.network=$vif" 2>/dev/null && fw_changed=1
+		done
+	done
+	if [ "$fw_changed" = "1" ]; then
+		uci commit firewall 2>/dev/null || true
+		[ -x /etc/init.d/firewall ] && /etc/init.d/firewall reload >/dev/null 2>&1 || true
+	fi
+fi
+if command -v uci >/dev/null 2>&1 && [ -f /etc/config/network ]; then
+	ml_changed=0
+	for sec in $(uci -q show network | sed -n 's/^network\.\(osdev_[^.]*\|osline_[^.]*\)=.*/\1/p'); do
+		uci -q delete "network.$sec" 2>/dev/null && ml_changed=1
+	done
+	if [ "$ml_changed" = "1" ]; then
+		uci commit network 2>/dev/null || true
+		[ -x /etc/init.d/network ] && /etc/init.d/network reload >/dev/null 2>&1 || true
+	fi
+fi
+rm -f /tmp/oneshare-auth-state*.json 2>/dev/null || true
 rm -rf /etc/oneshare 2>/dev/null || true
 rm -f /tmp/oneshare.log /tmp/oneshare-diag*.zip /tmp/oneshare-config.bak 2>/dev/null || true
 rm -rf /tmp/luci-indexcache /tmp/luci-modulecache 2>/dev/null || true

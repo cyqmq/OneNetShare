@@ -1,11 +1,12 @@
-# OneNetShare 过滤守卫（fw4 include：只能写 chain 定义，不能写 table）
-# 1. oneshare_quic：丢弃经 WAN 出去的 UDP 443（QUIC），迫使客户端退到 TCP 443（走 proxy）。
-# 2. oneshare_nov6：丢弃所有 IPv6 转发（防手机用 IPv6 绕过旁路由/代理直连）。
-# 3. 另在 N1 上关 IPv6 转发：sysctl -w net.ipv6.conf.all.forwarding=0（init 已尽力设置）。
+# OneNetShare 强制 QUIC 回退 TCP（fw4 include，只写 chain 定义，不能写 table）
+# 1. oneshare_quic：转发出去到 WAN（含多线 macvlan 虚拟 WAN）的 UDP 443 丢弃，
+#    逼客户端回退 TCP 443 走透明代理（代理会改写成浏览器指纹 HTTP/2 等）。
+# 2. oneshare_nov6：关闭/阻断 IPv6 转发，防止手机 IPv6 绕过代理直连。
+# 3. 注意：不写死 WAN 接口名（eth0），用排除 LAN 网桥/lo/docker0 的方式覆盖所有 WAN 线路。
 
 chain oneshare_quic {
     type filter hook forward priority filter; policy accept;
-    oifname "eth0" udp dport 443 drop comment "OneNetShare QUIC->TCP"
+    oifname != "br-lan" oifname != "lo" oifname != "docker0" udp dport 443 drop comment "OneNetShare QUIC->TCP"
 }
 
 chain oneshare_nov6 {

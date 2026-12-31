@@ -18,7 +18,18 @@
     "user_agent": "auto",
     "check_interval": 10000,
     "retry_interval": 10000,
-    "sessions_dir": ""
+    "sessions_dir": "",
+    "lines": []
+  },
+  "multiline": {
+    "enabled": false,
+    "setup_macvlan": true,
+    "parent_interface": "wan",
+    "virtual_interfaces": ["wan2"],
+    "macvlan_mode": "bridge",
+    "strategy": "weighted_rr",
+    "require_auth": true,
+    "weights": {}
   },
   "tun": {
     "enabled": false,

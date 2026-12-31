@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,11 +34,30 @@ func startWebUI(configPath string, logger *log.Logger) {
 		// 自动登录监控：登录是否成功（已登录/失败原因/最近心跳/最近事件）
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		resp := map[string]any{"available": false}
-		if mon := authMon.Load(); mon != nil {
-			snap := mon.Snapshot()
-			resp = map[string]any{"available": true, "snapshot": snap, "verdict": snap.Verdict(time.Now(), authStaleAfter)}
+		now := time.Now()
+		if g := authGroup.Load(); g != nil {
+			snap := g.Snapshot()
+			resp = map[string]any{
+				"available": true,
+				"snapshot":  snap,
+				"verdict":   snap.Verdict(now, authStaleAfter),
+				"lines":     g.Lines(),
+			}
 		} else if snap, err := auth.LoadSnapshot(auth.DefaultStatePath()); err == nil && snap != nil {
-			resp = map[string]any{"available": true, "snapshot": snap, "verdict": snap.Verdict(time.Now(), authStaleAfter)}
+			resp = map[string]any{"available": true, "snapshot": snap, "verdict": snap.Verdict(now, authStaleAfter)}
+		}
+		if d := multiDialer.Load(); d != nil {
+			resp["multiline"] = d.Stats()
+		}
+		_ = json.NewEncoder(w).Encode(resp)
+	})
+
+	mux.HandleFunc("/api/multiline", func(w http.ResponseWriter, r *http.Request) {
+		// 多线聚合状态：每条线路的 IP / 已登录 / 权重 / 连接数 / 流量统计
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		resp := map[string]any{"enabled": false}
+		if d := multiDialer.Load(); d != nil {
+			resp = map[string]any{"enabled": true, "stats": d.Stats(), "summary": d.Summary()}
 		}
 		_ = json.NewEncoder(w).Encode(resp)
 	})
@@ -72,16 +92,41 @@ func startWebUI(configPath string, logger *log.Logger) {
 			http.Error(w, "读取配置失败: "+err.Error(), http.StatusNotFound)
 			return
 		}
+		type lineView struct {
+			Name          string `json:"name"`
+			BindInterface string `json:"bind_interface"`
+			Username      string `json:"username"`
+			PasswordSet   bool   `json:"password_set"`
+			Weight        int    `json:"weight"`
+		}
+		lineViews := make([]lineView, 0, len(cfg.Auth.Lines))
+		for _, l := range cfg.Auth.Lines {
+			lineViews = append(lineViews, lineView{
+				Name:          l.Name,
+				BindInterface: l.BindInterface,
+				Username:      l.Username,
+				PasswordSet:   l.Password != "",
+				Weight:        l.Weight,
+			})
+		}
 		resp := map[string]any{
-			"auth_enabled":  cfg.Auth.Enabled,
-			"provider":      cfg.Auth.Provider,
-			"username":      cfg.Auth.Username,
-			"password_set":  cfg.Auth.Password != "",
-			"dns_upstreams": cfg.DeviceForge.DNS.UpstreamServers,
-			"dns_enabled":   cfg.DeviceForge.DNS.Enabled,
-			"deviceforge":   cfg.DeviceForge.Enabled,
-			"mode":          cfg.Mode,
-			"ttl_enabled":   cfg.TUN.TTL,
+			"auth_enabled":      cfg.Auth.Enabled,
+			"provider":          cfg.Auth.Provider,
+			"username":          cfg.Auth.Username,
+			"password_set":      cfg.Auth.Password != "",
+			"dns_upstreams":     cfg.DeviceForge.DNS.UpstreamServers,
+			"dns_enabled":       cfg.DeviceForge.DNS.Enabled,
+			"deviceforge":       cfg.DeviceForge.Enabled,
+			"mode":              cfg.Mode,
+			"ttl_enabled":       cfg.TUN.TTL,
+			"multiline_enabled": cfg.Multiline.Enabled,
+			"setup_macvlan":     cfg.Multiline.SetupMacvlan,
+			"parent_interface":  cfg.Multiline.ParentInterface,
+			"virtual_interfaces": strings.Join(cfg.Multiline.VirtualInterfaces, ","),
+			"macvlan_mode":      cfg.Multiline.MacvlanMode,
+			"strategy":          cfg.Multiline.Strategy,
+			"require_auth":      cfg.Multiline.IsRequireAuth(),
+			"lines":             lineViews,
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(resp)
@@ -196,6 +241,109 @@ func updateConfigFromForm(configPath string, r *http.Request) error {
 			auth["provider"] = pv
 		}
 	}
+	// ---- 多线聚合配置（multiline + auth.lines[]）----
+	if r.FormValue("multiline_present") == "1" {
+		ml, _ := root["multiline"].(map[string]any)
+		if ml == nil {
+			ml = map[string]any{}
+			root["multiline"] = ml
+		}
+		ml["enabled"] = r.FormValue("multiline_enabled") == "1"
+		ml["setup_macvlan"] = r.FormValue("setup_macvlan") == "1"
+		if v := strings.TrimSpace(r.FormValue("parent_interface")); v != "" {
+			ml["parent_interface"] = v
+		}
+		var virt []string
+		for _, s := range strings.Split(r.FormValue("virtual_interfaces"), ",") {
+			if s = strings.TrimSpace(s); s != "" {
+				virt = append(virt, s)
+			}
+		}
+		if virt == nil {
+			virt = []string{}
+		}
+		ml["virtual_interfaces"] = virt
+		if v := strings.TrimSpace(r.FormValue("macvlan_mode")); v != "" {
+			ml["macvlan_mode"] = v
+		}
+		if v := strings.TrimSpace(r.FormValue("strategy")); v != "" {
+			ml["strategy"] = v
+		}
+		if r.FormValue("require_auth") == "1" {
+			ml["require_auth"] = true
+		} else {
+			ml["require_auth"] = false
+		}
+
+		authMap, _ := root["auth"].(map[string]any)
+		if authMap == nil {
+			authMap = map[string]any{}
+			root["auth"] = authMap
+		}
+		// 保留旧线路密码：按 名称|接口 任一匹配
+		oldPass := map[string]string{}
+		if oldLines, ok := authMap["lines"].([]any); ok {
+			for _, it := range oldLines {
+				if lm, ok := it.(map[string]any); ok {
+					pw, _ := lm["password"].(string)
+					if nm, _ := lm["name"].(string); nm != "" && pw != "" {
+						oldPass["name:"+nm] = pw
+					}
+					if bi, _ := lm["bind_interface"].(string); bi != "" && pw != "" {
+						oldPass["iface:"+bi] = pw
+					}
+				}
+			}
+		}
+		lines := make([]any, 0)
+		for _, raw := range strings.Split(r.FormValue("lines_text"), "\n") {
+			raw = strings.TrimSpace(raw)
+			if raw == "" || strings.HasPrefix(raw, "#") {
+				continue
+			}
+			f := strings.Split(raw, "|")
+			get := func(i int) string {
+				if i < len(f) {
+					return strings.TrimSpace(f[i])
+				}
+				return ""
+			}
+			obj := map[string]any{}
+			name, iface, user, pass, weight := get(0), get(1), get(2), get(3), get(4)
+			if name != "" {
+				obj["name"] = name
+			}
+			if iface != "" {
+				obj["bind_interface"] = iface
+			}
+			if user != "" {
+				obj["username"] = user
+			}
+			// 占位符 *** 或留空 = 保留旧密码（按名称/接口匹配）
+			if pass == "***" || pass == "" {
+				if old := oldPass["name:"+name]; old != "" {
+					pass = old
+				} else if old := oldPass["iface:"+iface]; old != "" {
+					pass = old
+				} else {
+					pass = ""
+				}
+			}
+			if pass != "" {
+				obj["password"] = pass
+			}
+			if weight != "" {
+				if w, werr := strconv.Atoi(weight); werr == nil && w > 0 {
+					if w > 100 {
+						w = 100
+					}
+					obj["weight"] = w
+				}
+			}
+			lines = append(lines, obj)
+		}
+		authMap["lines"] = lines
+	}
 	if dnsList := strings.TrimSpace(r.FormValue("dns_upstreams")); dnsList != "" {
 		var servers []string
 		for _, s := range strings.Split(dnsList, ",") {
@@ -239,7 +387,13 @@ input[type=text],input[type=password]{width:100%;box-sizing:border-box;padding:7
 .msg{font-size:12px;color:#059669;margin-top:6px}
 .badge{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:10px;margin-left:8px;vertical-align:middle;background:#e5e7eb;color:#374151}
 .badge.ok{background:#d1fae5;color:#065f46}.badge.warn{background:#fef3c7;color:#92400e}.badge.fail{background:#fee2e2;color:#991b1b}
-#auth_detail{font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
+#auth_detail,#ml_detail{font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
+table.ml{width:100%;border-collapse:collapse;font-size:12px}
+table.ml th,table.ml td{border-bottom:1px solid #e5e7eb;padding:5px 6px;text-align:left;white-space:nowrap}
+table.ml th{color:#6b7280;font-weight:600}
+textarea{width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #d1d5db;border-radius:6px;font-size:12px;font-family:ui-monospace,Consolas,monospace}
+select{width:100%;padding:7px;border:1px solid #d1d5db;border-radius:6px}
+.hint{font-size:12px;color:#6b7280;margin-top:3px}
 </style></head><body>
 <header>OneNetShare 透明代理 + 防检测</header>
 <main>
@@ -253,6 +407,9 @@ input[type=text],input[type=password]{width:100%;box-sizing:border-box;padding:7
 <div id="auth_detail">加载中...</div>
 <pre id="auth_recent" style="margin-top:8px;max-height:150px;display:none"></pre>
 </div>
+<div class="card"><h3>多线聚合（一账号多终端 / 多账号叠加）<span id="ml_badge" class="badge">…</span></h3>
+<div id="ml_detail">加载中...</div>
+</div>
 <div class="card"><h3>健康检查</h3><pre id="health">加载中...</pre></div>
 <div class="card"><h3>配置（自动登录 / DNS 上游）</h3>
 <form onsubmit="return saveCfg()">
@@ -265,6 +422,22 @@ input[type=text],input[type=password]{width:100%;box-sizing:border-box;padding:7
 <div><label>密码 (password，留空=不改)</label><input type="password" id="password" placeholder="留空则不修改"></div>
 </div>
 <div><label>DNS 上游（逗号分隔，默认 223.5.5.5,114.114.114.114）</label><input type="text" id="dns_upstreams" placeholder="223.5.5.5,114.114.114.114"></div>
+<h4 style="margin:16px 0 4px;font-size:14px">多线聚合 / 多账号（macvlan 虚拟 WAN + 连接级负载均衡）</h4>
+<div class="row">
+<div><label>多线聚合开关</label><select id="multiline_enabled"><option value="1">启用</option><option value="0">关闭</option></select></div>
+<div><label>自动创建 macvlan 虚拟 WAN</label><select id="setup_macvlan"><option value="1">自动（uci 写 network 并 reload）</option><option value="0">不自动（我手动建好接口）</option></select></div>
+<div><label>仅使用已登录线路</label><select id="require_auth"><option value="1">是（推荐）</option><option value="0">否</option></select></div>
+</div>
+<div class="row">
+<div><label>父 WAN 接口（物理口，如 eth0.2；留 wan 会自动解析默认路由设备）</label><input type="text" id="parent_interface" placeholder="wan"></div>
+<div><label>虚拟 WAN 接口名（逗号分隔，如 wan2）</label><input type="text" id="virtual_interfaces" placeholder="wan2"></div>
+<div><label>负载策略</label><input type="text" id="strategy" placeholder="weighted_rr"></div>
+</div>
+<input type="hidden" id="macvlan_mode" value="bridge">
+<div style="margin-top:10px"><label>认证线路（每行一条：<code>名称|接口|账号|密码|权重</code>；接口填 <code>wan2</code> 表示虚拟 WAN，留空/wan 表示主 WAN；密码填 <code>***</code> 或留空=不修改；账号留空则继承上面顶层的账号密码，实现“一账号双终端”）</label>
+<textarea id="lines_text" rows="4" placeholder="wan2|wan2|||1&#10;wan|wan|||1"></textarea>
+<div class="hint">单线传统用法不用填；多线时每行一条线路，比如两条都继承顶层账号密码：<code>line1|||1</code> 与 <code>line2|wan2|||1</code>（名称|接口|账号|密码|权重，空字段保留竖线）。</div>
+</div>
 <div style="margin-top:12px"><button type="submit">保存配置</button></div>
 </form></div>
 <div class="card"><h3>日志（尾部 200 行）</h3><pre id="log">加载中...</pre></div>
@@ -279,7 +452,33 @@ async function refresh(){
     const g=await fetch('/api/config/get').then(r=>r.json());
     $('auth_enabled').value=g.auth_enabled?'1':'0';$('provider').value=g.provider||'';
     $('username').value=g.username||'';$('dns_upstreams').value=(g.dns_upstreams||[]).join(',');
+    $('multiline_enabled').value=g.multiline_enabled?'1':'0';$('setup_macvlan').value=g.setup_macvlan?'1':'0';
+    $('require_auth').value=g.require_auth?'1':'0';$('parent_interface').value=g.parent_interface||'';
+    $('virtual_interfaces').value=g.virtual_interfaces||'';$('macvlan_mode').value=g.macvlan_mode||'bridge';
+    $('strategy').value=g.strategy||'weighted_rr';
+    if(document.activeElement!==$('lines_text')){
+      $('lines_text').value=(g.lines||[]).map(x=>[x.name||'',x.bind_interface||'',x.username||'',x.password_set?'***':'',x.weight||1].join('|')).join('\n');
+    }
   }catch(e){$('health').textContent='加载失败: '+e}
+}
+function fmtBytes(n){n=Number(n||0);if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(1)+' KB';if(n<1073741824)return (n/1048576).toFixed(1)+' MB';return (n/1073741824).toFixed(2)+' GB';}
+async function refreshMultiline(){
+  try{
+    const m=await fetch('/api/multiline').then(r=>r.json());
+    const badge=$('ml_badge');
+    if(!m.enabled){badge.textContent='未启用';badge.className='badge';$('ml_detail').textContent='config.multiline.enabled=false（单线出站）';return;}
+    const st=m.stats||{},lines=st.lines||[];
+    if(!lines.length){badge.textContent='未配置线路';badge.className='badge warn';$('ml_detail').textContent='没有解析到线路（检查 virtual_interfaces 或 auth.lines）';return;}
+    const online=lines.filter(l=>l.online).length;
+    badge.textContent=online+'/'+lines.length+' 线路在线';badge.className='badge '+(online===lines.length?'ok':(online>0?'warn':'fail'));
+    let h='<table class="ml"><tr><th>线路</th><th>接口</th><th>权重</th><th>IPv4</th><th>登录</th><th>在线</th><th>连接</th><th>失败</th><th>活动</th><th>上行</th><th>下行</th><th>最近错误</th></tr>';
+    for(const l of lines){
+      const lg=l.logged_in===undefined||l.logged_in===null?'-':(l.logged_in?'是':'否');
+      h+='<tr><td>'+(l.name||'')+'</td><td>'+(l.interface||'')+'</td><td>'+(l.weight||1)+'</td><td>'+(l.ipv4||'-')+'</td><td>'+lg+'</td><td>'+(l.online?'在线':'离线')+'</td><td>'+(l.conns||0)+'</td><td>'+(l.dial_fails||0)+'</td><td>'+(l.active||0)+'</td><td>'+fmtBytes(l.bytes_up)+'</td><td>'+fmtBytes(l.bytes_down)+'</td><td>'+(l.last_error||'')+'</td></tr>';
+    }
+    h+='</table><div class="hint" style="margin-top:6px">策略 '+(st.strategy||'')+'，仅已登录线路='+(st.require_auth?'是':'否')+'；更新于 '+ts(st.updated_at)+'。连接级轮询：多线程/多连接下载可叠加，单条 TCP 仍受单终端限速（20M）。</div>';
+    $('ml_detail').innerHTML=h;
+  }catch(e){$('ml_detail').textContent='加载多线状态失败: '+e;}
 }
 const ts=x=>(!x||String(x).indexOf('0001-')===0)?'':new Date(x).toLocaleString();
 async function refreshAuth(){
@@ -297,23 +496,34 @@ async function refreshAuth(){
     if(ts(s.last_heartbeat)) L.push('最近心跳: '+ts(s.last_heartbeat)+(s.heartbeat_interval?('  间隔 '+s.heartbeat_interval+'s'):'')+(s.heartbeat_fails?('  连续失败 '+s.heartbeat_fails+' 次'):''));
     if(s.last_auth_error) L.push('最近登录错误: '+s.last_auth_error+(ts(s.last_auth_error_at)?('  @ '+ts(s.last_auth_error_at)):''));
     if(s.last_heartbeat_error) L.push('最近心跳错误: '+s.last_heartbeat_error);
+    const al=a.lines||[];
+    if(al.length>1){
+      L.push('---- 分线路状态 ----');
+      for(const x of al){
+        const vv=x.verdict||{},ss=x.snapshot||{};
+        L.push((x.name||'')+(x.interface&&x.interface!==x.name?'('+x.interface+')':'')+' [w='+(x.weight||1)+']：'+(vv.label||ss.phase||'未知')+(ss.user_ip?('  IP '+ss.user_ip):''));
+      }
+    }
     $('auth_detail').textContent=L.join('\n');
     const rec=(s.recent||[]).slice().reverse();
     if(rec.length){$('auth_recent').style.display='block';$('auth_recent').textContent=rec.join('\n');}else{$('auth_recent').style.display='none';}
   }catch(e){$('auth_detail').textContent='加载自动登录状态失败: '+e;}
 }
 async function saveCfg(){
-  const body=new URLSearchParams({auth_enabled:$('auth_enabled').value,provider:$('provider').value,username:$('username').value,password:$('password').value,dns_upstreams:$('dns_upstreams').value});
+  const body=new URLSearchParams({auth_enabled:$('auth_enabled').value,provider:$('provider').value,username:$('username').value,password:$('password').value,dns_upstreams:$('dns_upstreams').value,
+    multiline_present:'1',multiline_enabled:$('multiline_enabled').value,setup_macvlan:$('setup_macvlan').value,require_auth:$('require_auth').value,
+    parent_interface:$('parent_interface').value,virtual_interfaces:$('virtual_interfaces').value,macvlan_mode:$('macvlan_mode').value||'bridge',
+    strategy:$('strategy').value||'weighted_rr',lines_text:$('lines_text').value});
   const r=await fetch('/api/config',{method:'POST',body});
   $('msg').textContent=await r.text();$('password').value='';
-  setTimeout(refresh,300);return false;
+  setTimeout(()=>{refresh();refreshAuth();refreshMultiline();},300);return false;
 }
 async function restart(){
   $('msg').textContent='重启中...';
   $('msg').textContent=await fetch('/api/restart',{method:'POST'}).then(r=>r.text());
   setTimeout(()=>{refresh();$('msg').textContent=''},3000);
 }
-refresh();refreshAuth();
-setInterval(refreshAuth,5000);
+refresh();refreshAuth();refreshMultiline();
+setInterval(refreshAuth,5000);setInterval(refreshMultiline,5000);
 </script></body></html>
 `
