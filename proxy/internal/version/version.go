@@ -7,7 +7,7 @@ var Revision = "dev"
 const (
 	Major = 1
 	Minor = 1
-	Patch = 3
+	Patch = 4
 )
 
 func String() string {

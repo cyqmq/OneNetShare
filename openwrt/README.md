@@ -1,5 +1,16 @@
 # OpenWrt 路线（转战，绕开 Windows WinNAT 坏点）
 
+> **当前实际支持的平台（以此为准）**
+>
+> | 平台 | 固件/防火墙 | 包 | 目录 |
+> |---|---|---|---|
+> | 斐讯 N1（iStoreOS 25.12.5，aarch64，主路由 + 自带 Wi-Fi） | apk + fw4/nftables | `oneshare-proxy-1.0.0-r4.apk` | `n1/deploy.md` |
+> | Redmi AX3000（IPQ5018 ARMv7，OpenWrt 21.02.7，主路由） | opkg + fw3/iptables | `oneshare-proxy_1.0.0_arm_cortex-a7_neon-vfpv4.ipk` | `ax3000/deploy.md` |
+>
+> 两者共用同一个 proxy 内核（透明代理/防检测/esurfing 自动登录+监控/健康检查/诊断导出/管理页
+> :18090/LuCI 页面），区别只在打包与防火墙规则实现（nft 链 vs iptables 链）与二进制架构
+> （linux/arm64 vs linux/armv7；Windows 交叉编译，静态无 libc 依赖）。
+
 > 背景：Windows 移动热点方案卡在 WinNAT（winnat.sys）反向 un-NAT 坏——v6.3 实锤
 > WinDivert 抓不到手机包（WinNAT 在 WFP FORWARD 层之前 SNAT）。防检测必须在代理层
 > 做（TTL/UA）。转 OpenWrt 把 TTL 归一化/DPI 绕过/透明代理/关 IPv6/NTP/QUIC 逼 TCP

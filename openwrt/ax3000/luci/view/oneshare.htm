@@ -1,0 +1,32 @@
+<%+header%>
+<h2 name="content">OneNetShare 透明代理 + 防检测</h2>
+
+<div class="cbi-section">
+	<h3>运行状态</h3>
+	<div class="cbi-value">
+		<div class="cbi-value-field"><%=running%></div>
+	</div>
+	<div class="cbi-value">
+		<a class="btn cbi-button cbi-button-action" href="<%=luci.dispatcher.build_url('admin/services/oneshare/restart')%>">重启服务</a>
+		<a class="btn cbi-button" href="<%=luci.dispatcher.build_url('admin/services/oneshare/health')%>" target="_blank">健康检查(纯文本)</a>
+	</div>
+</div>
+
+<div class="cbi-section">
+	<h3>健康检查</h3>
+	<pre style="white-space:pre-wrap;background:#f5f5f5;padding:8px;border-radius:4px;font-size:12px;"><%=health%></pre>
+</div>
+
+<div class="cbi-section">
+	<h3>日志（/tmp/oneshare.log 尾部 120 行）</h3>
+	<pre style="white-space:pre-wrap;background:#f5f5f5;padding:8px;border-radius:4px;font-size:12px;max-height:400px;overflow:auto;"><%=log%></pre>
+</div>
+
+<div class="cbi-section">
+	<h3>当前配置（/etc/oneshare/config.json）</h3>
+	<pre style="white-space:pre-wrap;background:#f5f5f5;padding:8px;border-radius:4px;font-size:12px;max-height:400px;overflow:auto;"><%=cfg%></pre>
+	<div class="cbi-value"><div class="cbi-value-field">自动登录：编辑 /etc/oneshare/config.json 的 auth.username / auth.password 后点「重启服务」；或 SSH 执行
+	<code>vi /etc/oneshare/config.json &amp;&amp; /etc/init.d/oneshare restart</code></div></div>
+</div>
+
+<%+footer%>

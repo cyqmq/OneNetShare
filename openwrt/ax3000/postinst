@@ -1,0 +1,37 @@
+#!/bin/sh
+# 安装后脚本（ipk postinst）：注册 fw3 include + 应用 iptables 规则 + 启用并启动服务 + 清 LuCI 缓存
+if [ -n "${IPKG_INSTROOT}" ]; then
+	exit 0
+fi
+
+# 1. 注册 fw3 include：/etc/config/firewall 里加 firewall.oneshare 段，
+#    以后每次防火墙重载都会调用 /etc/oneshare/oneshare-iptables.sh 重建规则。
+if command -v uci >/dev/null 2>&1 && [ -f /etc/config/firewall ]; then
+	uci -q delete firewall.oneshare 2>/dev/null || true
+	uci set firewall.oneshare=include
+	uci set firewall.oneshare.type='script'
+	uci set firewall.oneshare.path='/etc/oneshare/oneshare-iptables.sh'
+	uci set firewall.oneshare.reload='1'
+	uci commit firewall 2>/dev/null || true
+fi
+
+# 2. 启用开机自启
+/etc/init.d/oneshare enable 2>/dev/null || true
+
+# 3. 重载防火墙（fw3 / fw4 兼容），触发 include 脚本重建规则
+if command -v fw4 >/dev/null 2>&1; then
+	fw4 reload 2>/dev/null || true
+elif [ -x /etc/init.d/firewall ]; then
+	/etc/init.d/firewall reload 2>/dev/null || true
+fi
+# 4. 直接执行一次规则脚本（若上面防火墙未重载成功也能生效；幂等）
+[ -x /etc/oneshare/oneshare-iptables.sh ] && /etc/oneshare/oneshare-iptables.sh start 2>/dev/null || true
+
+# 5. 启动/重启服务
+/etc/init.d/oneshare restart 2>/dev/null || true
+
+# 6. 清 LuCI 菜单/索引缓存（让「服务 → OneNetShare」出现）
+rm -rf /tmp/luci-indexcache /tmp/luci-modulecache 2>/dev/null || true
+[ -x /etc/init.d/rpcd ] && /etc/init.d/rpcd restart 2>/dev/null || true
+[ -x /etc/init.d/uhttpd ] && /etc/init.d/uhttpd restart 2>/dev/null || true
+exit 0

@@ -209,11 +209,23 @@ func runHealthCheck(configPath string) string {
 				}
 			}
 		}
-		// nft 重定向规则
+		// 防火墙规则：fw4/nftables（22.03+，oneshare_* 链）或 fw3/iptables（21.02，ONESHARE_* 链）二选一
 		rsAll := ""
 		if out, err := exec.Command("nft", "list", "ruleset").CombinedOutput(); err == nil {
-			rs := string(out)
-			rsAll = rs
+			rsAll = string(out)
+		}
+		natChain, _ := iptablesChain("nat", "ONESHARE_NAT")
+		// IPv6 转发是否被规则丢弃（nft oneshare_nov6 或 ip6tables ONESHARE_NOV6）
+		v6Drop := strings.Contains(rsAll, "meta nfproto ipv6 drop") || strings.Contains(rsAll, "oneshare_nov6")
+		if !v6Drop {
+			if out6, err6 := exec.Command("ip6tables", "-S", "ONESHARE_NOV6").CombinedOutput(); err6 == nil && strings.Contains(string(out6), "DROP") {
+				v6Drop = true
+			}
+		}
+		switch {
+		case strings.Contains(rsAll, "oneshare"):
+			// ---- fw4 / nftables（N1 / iStoreOS 25.x）----
+			rs := rsAll
 			if strings.Contains(rs, "oneshare_redirect") {
 				add("nft_redirect", "PASS", "oneshare_redirect 规则存在")
 			} else {
@@ -235,20 +247,46 @@ func runHealthCheck(configPath string) string {
 			} else {
 				add("nft_include", "PASS", "nftables.d include 语法检查通过")
 			}
-		} else {
-			add("nft_ruleset", "WARN", "无法读取 nft ruleset（nft 未装/权限不足？）或 fw4 加载失败")
+
+		case natChain != "":
+			// ---- fw3 / iptables（OpenWrt 21.02，如 Redmi AX3000 ipq50xx/arm）----
+			if _, ok := iptablesChainHas("nat", "ONESHARE_NAT", "REDIRECT", "18080"); ok && iptablesJumpExists("nat", "PREROUTING", "ONESHARE_NAT") {
+				add("ipt_redirect", "PASS", "ONESHARE_NAT 规则存在（iptables REDIRECT → 18080，已挂 PREROUTING）")
+			} else if iptablesJumpExists("nat", "PREROUTING", "ONESHARE_NAT") {
+				add("ipt_redirect", "WARN", "ONESHARE_NAT 链缺少 TCP REDIRECT → 18080 规则")
+			} else {
+				add("ipt_redirect", "WARN", "ONESHARE_NAT 链存在但 PREROUTING 未挂跳转（fw3 include 未生效/规则被清，重载防火墙）")
+			}
+			if _, ok := iptablesChainHas("mangle", "ONESHARE_TTL", "TTL"); ok && iptablesJumpExists("mangle", "POSTROUTING", "ONESHARE_TTL") {
+				add("ipt_ttl", "PASS", "TTL 归一化规则存在（iptables TTL target）")
+			} else {
+				add("ipt_ttl", "WARN", "未见 TTL 归一化规则（先 opkg install iptables-mod-ipopt，再重启服务/重载防火墙）")
+			}
+			if _, ok := iptablesChainHas("filter", "ONESHARE_QUIC", "--dport 443", "DROP"); ok && iptablesJumpExists("filter", "FORWARD", "ONESHARE_QUIC") {
+				add("ipt_quic", "PASS", "QUIC 逼 TCP 规则存在（iptables drop udp 443）")
+			} else {
+				add("ipt_quic", "WARN", "未见 QUIC 逼 TCP 规则")
+			}
+
+		case rsAll != "":
+			// nft 可用（fw4 基线规则存在）但没有任何 oneshare_* 链
+			add("nft_redirect", "WARN", "未找到 oneshare_redirect（未加载 redirect.nft 或 fw4 include 失败）")
+			add("nft_ttl", "WARN", "未见 TTL 归一化规则（防共享检测缺 TTL）")
+			add("nft_quic", "WARN", "未见 QUIC 逼 TCP 规则")
+
+		default:
+			add("firewall_rules", "WARN", "未检测到 OneNetShare 防火墙规则（无 nft 链/无 iptables 链）：22.03+ 装 nft 版；21.02 装 iptables 版并重载防火墙")
 		}
-		// IPv6 转发（nft 丢弃算通过）
+		// IPv6 转发（被 nft / ip6tables 丢弃也算通过）
 		if b, err := os.ReadFile("/proc/sys/net/ipv6/conf/all/forwarding"); err == nil {
 			v := strings.TrimSpace(string(b))
-			v6Drop := strings.Contains(rsAll, "meta nfproto ipv6 drop") || strings.Contains(rsAll, "oneshare_nov6")
 			switch {
 			case v == "0":
 				add("ipv6_forward", "PASS", "已关（防绕过旁路由直连）")
 			case v6Drop:
-				add("ipv6_forward", "PASS", "IPv6 转发=1 但已被 nft 丢弃（oneshare_nov6）")
+				add("ipv6_forward", "PASS", "IPv6 转发=1 但已被 nft/ip6tables 丢弃")
 			default:
-				add("ipv6_forward", "WARN", "IPv6 转发=1 且未被 nft 丢弃（可能绕过旁路由直连）")
+				add("ipv6_forward", "WARN", "IPv6 转发=1 且未被丢弃（可能绕过代理直连）")
 			}
 		}
 	} else {
@@ -353,7 +391,10 @@ func exportDiag(configPath, outPath string) (string, error) {
 	cmds := [][]string{
 		{"ip", "addr"},
 		{"ip", "route"},
+		{"cat", "/etc/openwrt_release"},
 		{"nft", "list", "ruleset"},
+		{"iptables-save"},
+		{"ip6tables-save"},
 		{"cat", "/proc/sys/net/ipv6/conf/all/forwarding"},
 	}
 	for _, c := range cmds {
@@ -364,6 +405,35 @@ func exportDiag(configPath, outPath string) (string, error) {
 	add("system.txt", []byte(sys.String()))
 
 	return outPath, nil
+}
+
+// iptablesChain 返回 `iptables -t <table> -S <chain>` 的输出；链不存在/iptables 未装时返回 false。
+func iptablesChain(table, chain string) (string, bool) {
+	out, err := exec.Command("iptables", "-t", table, "-S", chain).CombinedOutput()
+	if err != nil {
+		return "", false
+	}
+	return string(out), true
+}
+
+// iptablesChainHas 检查链存在且规则包含所有关键词（容忍 -S 的字段顺序差异）。
+func iptablesChainHas(table, chain string, keywords ...string) (string, bool) {
+	s, ok := iptablesChain(table, chain)
+	if !ok {
+		return "", false
+	}
+	for _, k := range keywords {
+		if !strings.Contains(s, k) {
+			return s, false
+		}
+	}
+	return s, true
+}
+
+// iptablesJumpExists 检查父链里是否有 `-j <chain>` 跳转。
+func iptablesJumpExists(table, parent, chain string) bool {
+	out, err := exec.Command("iptables", "-t", table, "-S", parent).CombinedOutput()
+	return err == nil && strings.Contains(string(out), "-j "+chain)
 }
 
 // loadCfgForDiag 用 config.NewLoader 加载配置（含默认值填充，与运行时一致）。

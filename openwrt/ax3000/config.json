@@ -1,0 +1,90 @@
+{
+  "enabled": true,
+  "mode": "redirect",
+  "listen_http": "0.0.0.0:18080",
+  "listen_https": "0.0.0.0:18443",
+  "default_profile": "chrome-win11",
+  "auto_reload": true,
+  "network": {"enabled": false, "mtu_clamp_enabled": false, "mss_clamp": 1460},
+  "log": {"level": "info", "file": "/tmp/oneshare.log"},
+  "auth": {
+    "enabled": true,
+    "provider": "esurfing",
+    "username": "",
+    "password": "",
+    "bind_interface": "",
+    "dns_address": "",
+    "detection_url": "",
+    "user_agent": "auto",
+    "check_interval": 10000,
+    "retry_interval": 10000,
+    "sessions_dir": ""
+  },
+  "tun": {
+    "enabled": false,
+    "name": "OneNetShare Tunnel",
+    "ip": "10.66.0.1",
+    "gateway_ip": "10.66.0.2",
+    "prefix_len": 24,
+    "route": true,
+    "upstream_interface": "",
+    "ttl": 128
+  },
+  "monitor": {"enabled": true, "ttl": true, "ua": true, "tls": true, "dns": true},
+  "outbound_guard": {
+    "enabled": false,
+    "udp_ports": [443, 137, 138, 5355, 3702, 853],
+    "tcp_ports": [139, 445, 853],
+    "block_broadcast": true,
+    "block_multicast": true
+  },
+  "deviceforge": {
+    "enabled": true,
+    "target_os": "windows-11",
+    "headers": true,
+    "udp": {
+      "enabled": true,
+      "listen": "0.0.0.0:18500",
+      "all_ports": true,
+      "target_ports": [53, 123, 443, 5353],
+      "listen_ports": {"53": 18053, "123": 18123, "443": 18443, "5353": 23353}
+    },
+    "dns": {"enabled": true, "embedded": true, "cache_size": 4096, "strip_edns": true, "force_tcp": false, "min_ttl": 60, "max_ttl": 86400, "upstream_servers": ["223.5.5.5", "114.114.114.114"]},
+    "ntp": {"enabled": true, "server": "pool.ntp.org", "rewrite_refid": true},
+    "mdns": {"enabled": false, "hostname": "gateway", "service": "_workstation._tcp.local"},
+    "dhcp": {"enabled": false, "vendor_class": "MSFT 5.0", "client_id": ""},
+    "captive": {
+      "enabled": true,
+      "mode": "reply",
+      "domains": ["captive.apple.com", "www.msftconnecttest.com", "connectivitycheck.gstatic.com", "detectportal.firefox.com", "www.google.com", "connect.rom.miui.com", "rom.miui.com"],
+      "dns_domains": ["captive.apple.com", "www.msftconnecttest.com", "connectivitycheck.gstatic.com", "detectportal.firefox.com", "nmcheck.gnome.org"],
+      "paths": ["/generate_204", "/connecttest.txt", "/hotspot-detect.html", "/success.txt", "/nmcheck"],
+      "reply_ip": "",
+      "ttl": 60,
+      "http_code": 204,
+      "http_body": ""
+    }
+  },
+  "profiles": {
+    "chrome-win11": {
+      "description": "Windows 11 Chrome 画像",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept-Language": "zh-CN,zh;q=0.9"
+      }
+    }
+  },
+  "rules": [
+    {
+      "name": "default",
+      "enabled": true,
+      "domains": ["*"],
+      "profile": "chrome-win11",
+      "set_headers": {
+        "Referer": "https://www.google.com/"
+      },
+      "remove_headers": ["X-Forwarded-For", "Via"],
+      "add_headers": {}
+    }
+  ]
+}

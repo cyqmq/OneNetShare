@@ -1,0 +1,43 @@
+#!/bin/sh
+# 卸载后脚本（ipk postrm）：移除 fw3 include 段 + 清扫 iptables 链 + 删配置/日志/状态 + 清 LuCI 缓存，恢复原状
+if [ -n "${IPKG_INSTROOT}" ]; then
+	exit 0
+fi
+
+# 1. 移除 /etc/config/firewall 的 include 段，避免后续防火墙重载又把规则加回来
+if command -v uci >/dev/null 2>&1 && [ -f /etc/config/firewall ]; then
+	uci -q delete firewall.oneshare 2>/dev/null || true
+	uci commit firewall 2>/dev/null || true
+fi
+
+# 2. 直接清扫链与跳转（脚本文件可能已被 opkg 删除，所以这里内联）
+iptables -t nat -D PREROUTING -i br-lan -j ONESHARE_NAT 2>/dev/null
+iptables -t nat -F ONESHARE_NAT 2>/dev/null
+iptables -t nat -X ONESHARE_NAT 2>/dev/null
+iptables -t mangle -D POSTROUTING -j ONESHARE_TTL 2>/dev/null
+iptables -t mangle -F ONESHARE_TTL 2>/dev/null
+iptables -t mangle -X ONESHARE_TTL 2>/dev/null
+iptables -t filter -D FORWARD -j ONESHARE_QUIC 2>/dev/null
+iptables -t filter -F ONESHARE_QUIC 2>/dev/null
+iptables -t filter -X ONESHARE_QUIC 2>/dev/null
+if command -v ip6tables >/dev/null 2>&1; then
+	ip6tables -t filter -D FORWARD -j ONESHARE_NOV6 2>/dev/null
+	ip6tables -t filter -F ONESHARE_NOV6 2>/dev/null
+	ip6tables -t filter -X ONESHARE_NOV6 2>/dev/null
+fi
+
+# 3. 重载防火墙
+if command -v fw4 >/dev/null 2>&1; then
+	fw4 reload 2>/dev/null || true
+elif [ -x /etc/init.d/firewall ]; then
+	/etc/init.d/firewall reload 2>/dev/null || true
+fi
+
+# 4. 删除配置/状态/日志/LuCI 文件
+rm -rf /etc/oneshare 2>/dev/null || true
+rm -f /tmp/oneshare.log /tmp/oneshare-diag*.zip /tmp/oneshare-auth-state.json 2>/dev/null || true
+rm -f /usr/lib/lua/luci/controller/oneshare.lua /usr/lib/lua/luci/view/oneshare.htm 2>/dev/null || true
+rm -rf /tmp/luci-indexcache /tmp/luci-modulecache 2>/dev/null || true
+[ -x /etc/init.d/rpcd ] && /etc/init.d/rpcd restart 2>/dev/null || true
+[ -x /etc/init.d/uhttpd ] && /etc/init.d/uhttpd restart 2>/dev/null || true
+exit 0
