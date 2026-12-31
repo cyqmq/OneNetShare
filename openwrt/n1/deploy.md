@@ -88,7 +88,30 @@ chmod +x /etc/init.d/oneshare
 
 ---
 
-## 8. ipk 安装（推荐，免手配）
+## 7.5 ⚠️ OpenWrt 25.12 / iStoreOS 25.x（apk 版）——用手动安装包，不用 ipk
+
+25.12 起包管理器从 opkg 切到 **apk v3**（ADB 格式），**ipk 装不上**（报 `file format is
+invalid or inconsistent`）；且 LuCI 改为 **ucode + JS**，旧 Lua 页面也不加载。
+适配方案（随 `rpc` 版本提供）：
+
+```sh
+# 在电脑上把 3 个文件传到 N1 /tmp/：
+#   oneshare-files.tar.gz、install.sh、uninstall.sh
+cd /tmp && chmod +x install.sh uninstall.sh && sh install.sh
+```
+
+- 包内容（USTAR tar.gz，busybox tar 可解）：`/usr/bin/oneshare-proxy`、`/etc/init.d/oneshare`、
+  `/etc/oneshare/config.json`、`/etc/nftables.d/oneshare-{redirect,ttl,quic2tcp}.nft`、
+  25.12 LuCI 文件（`www/luci-static/resources/view/oneshare.js`、`usr/share/luci/menu.d/luci-app-oneshare.json`、
+  `usr/share/rpcd/acl.d/luci-app-oneshare.json`）。
+- **管理 UI 双入口**：
+  1. **内置管理页** `http://<N1-IP>:18090/`（Go 服务自带，不依赖 LuCI 版本）：健康检查 / 日志 /
+     配置表单（自动登录账号密码、DNS 上游）/ 重启服务 / 导出诊断包 zip。
+  2. **iStoreOS 侧边栏「服务 → OneNetShare」**（25.x JS 页面）→ 内嵌上述管理页。
+- 升级默认保留已有 `/etc/oneshare/config.json`；`sh install.sh --force-config` 强制用默认配置。
+- 卸载：`sh uninstall.sh`（停服务、删全部文件、fw4 reload、清 LuCI 缓存）。
+
+## 8. ipk 安装（仅 OpenWrt 22.03–24.10 opkg 版）
 
 ```sh
 # 拷贝 ipk 到 N1：

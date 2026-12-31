@@ -193,6 +193,9 @@ func main() {
 	}
 	routeManager := routes.New(routesPath, logger)
 
+	// 内置管理页（:18090）——不依赖 LuCI 版本（OpenWrt 25.12 ucode/JS 也能用）
+	startWebUI(path, logger)
+
 	var forge *deviceforge.Manager
 	var outbound *outboundguard.Guard
 	var headerEngine *headers.Engine

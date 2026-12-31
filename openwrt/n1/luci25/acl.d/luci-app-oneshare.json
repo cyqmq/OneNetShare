@@ -1,0 +1,11 @@
+{
+	"luci-app-oneshare": {
+		"description": "OneNetShare 管理页（服务 → OneNetShare）",
+		"read": {
+			"ubus": {
+				"session": [ "access" ]
+			}
+		},
+		"write": {}
+	}
+}
