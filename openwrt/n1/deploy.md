@@ -1,0 +1,87 @@
+# 斐讯 N1 部署 OneNetShare proxy（redirect 透明代理 + 防检测）
+
+> N1（aarch64，单口，无 Wi-Fi，已刷 iStoreOS）跑 **OneNetShare proxy**（`linux/arm64`），
+> `mode=redirect` 透明代理：手机流量经 nft REDIRECT 到 proxy 18080，proxy 用
+> SO_ORIGINAL_DST 拿原目标、代连上游、出口做防检测（UA/headers/TTL/QUIC 逼 TCP）。
+> 不依赖 OpenClash（OpenClash 做不了 UA/headers 伪造；本 proxy 专为防检测设计）。
+
+---
+
+## 1. 前置：N1 旁路由已配好
+
+按 `../N1-iStoreOS.md`：N1 网口接主路由 LAN，iStoreOS 网络向导「配置为旁路由」
+（LAN IP=主路由同网段，网关=主路由 IP，**关 DHCP**）。手机连主路由 Wi-Fi 暂不指网关
+（等 proxy 起来再指）。
+
+---
+
+## 2. 拷贝二进制 + 配置
+
+```sh
+# 在 N1 上（或 scp 从电脑）：
+mkdir -p /opt/oneshare
+# 把 hotspot-proxy-linux-arm64 传上来：
+scp hotspot-proxy-linux-arm64 root@<N1-IP>:/opt/oneshare/oneshare-proxy
+scp openwrt/n1/config.json root@<N1-IP>:/opt/oneshare/config.json
+scp openwrt/n1/redirect.nft root@<N1-IP>:/etc/nftables.d/oneshare-redirect.nft
+
+# 进 N1：
+chmod +x /opt/oneshare/oneshare-proxy
+```
+
+## 3. 启动 proxy + 应用重定向
+
+```sh
+# 应用 nft 重定向（fw4 重载，或直接 nft -f）：
+fw4 reload
+# （验证）nft list ruleset | grep oneshare_redirect
+
+# 启动 proxy（前台看日志，或 nohup 后台）：
+cd /opt/oneshare
+HOTSPOT_PROXY_LOG_FILE=/tmp/oneshare.log ./oneshare-proxy -config /opt/oneshare/config.json
+# 后台：nohup ./oneshare-proxy -config /opt/oneshare/config.json >/tmp/oneshare.log 2>&1 &
+```
+
+## 4. 手机接入
+
+- 手机连**主路由 Wi-Fi** → 静态 IP：网关+DNS=**N1 IP**（如 192.168.31.2），关手机 IPv6。
+- 测：`curl -k https://connect.rom.miui.com/generate_204`（应 204）、`curl -I https://www.baidu.com`。
+
+## 5. 验证（N1 上）
+
+```sh
+# 看 proxy 日志（确认监听到、无报错、有连接）：
+cat /tmp/oneshare.log
+# 看被重定向的流量（conntrack）：
+conntrack -L | grep 18080 | head
+# TTL 检查（手机→公网包 TTL 应为 65）：
+tcpdump -i br-lan -n 'tcp[tcpflags] & tcp-syn != 0' -c 5   # 看 TTL
+```
+
+## 6. 开机自启（可选）
+
+```sh
+cat > /etc/init.d/oneshare <<'EOF'
+#!/bin/sh /etc/rc.common
+START=95
+STOP=10
+start() { /opt/oneshare/oneshare-proxy -config /opt/oneshare/config.json >/tmp/oneshare.log 2>&1 & }
+stop()  { killall oneshare-proxy 2>/dev/null; }
+restart(){ stop; sleep 1; start; }
+EOF
+chmod +x /etc/init.d/oneshare
+/etc/init.d/oneshare enable
+```
+
+## 7. 注意
+
+1. **接口名**：N1 单口旁路由 = `br-lan`（redirect.nft 已用）；若多口/其他，改 `iifname`。
+2. **端口映射**：nft 端口（18080/18053/18123/18443/23353）必须与 config.json 一致。
+3. **TTL 归一化**：另用 `../anti-detect-setup.sh br-lan`（nft TTL 规则）——防共享检测
+   （本 proxy 只做应用层 UA/headers 伪造 + QUIC 逼 TCP；TTL 在防火墙层）。
+4. **QUIC 逼 TCP**：deviceforge 处理 UDP 443（映射到 18443）；若仍走 QUIC 可加
+   `nft drop udp dport 443`（`../anti-detect-setup.sh` 已含）。
+5. **关 IPv6**：手机关 IPv6（防绕过旁路由直连）；N1 LuCI 删 WAN6。
+6. **上游**：proxy 直连校园网 WAN（N1 经主路由出网）。若需远程节点，另装 OpenClash 做
+   节点、proxy 出口仍做防检测（混合），或 proxy 本身支持 socks 上游（看 config/auth）。
+7. **日志**：`/tmp/oneshare.log`（重启清空；要持久可改 config.json log.file）。

@@ -1,0 +1,35 @@
+# OneNetShare proxy 透明重定向规则（OpenWrt 22.03+ nftables / fw4）
+# 用途：旁路由上把手机/局域网 → 公网的流量 REDIRECT 到 OneNetShare proxy
+#       （redirect 模式，proxy 用 SO_ORIGINAL_DST / IP_RECVORIGDSTADDR 拿原目标）。
+#
+# 部署：放到 /etc/nftables.d/oneshare-redirect.nft（fw4 自动 include），
+#       或手动：nft -f oneshare-redirect.nft
+#
+# 注意：
+#   - 接口名 br-lan 按实际改（N1 单口旁路由 = br-lan；多口网关可能 lan/br-lan）。
+#   - 端口映射必须与 config.json 的 listen_http / deviceforge.udp.listen_ports 一致：
+#       TCP 80,443  -> 18080 (listen_http)
+#       UDP 53      -> 18053 (deviceforge DNS)
+#       UDP 123     -> 18123 (deviceforge NTP)
+#       UDP 443     -> 18443 (deviceforge QUIC 逼 TCP)
+#       UDP 5353    -> 23353 (deviceforge mDNS)
+#   - 不拦截 N1 自身发往上游的流量（proxy 代连不经 REDIRECT，靠 output 链不拦 + 排除）。
+#   - OpenWrt 22.03+ 用 nftables；若用旧版 iptables，需 iptables-nft 兼容层。
+
+table inet oneshare_redirect {
+    chain prerouting {
+        type nat hook prerouting priority dstnat; policy accept;
+
+        # 排除发往本机/局域网/组播的流量（防打环、防误拦管理面）
+        iifname "br-lan" ip daddr { 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4 } return
+
+        # TCP 透明拦截（HTTP/HTTPS/任意 TCP）→ proxy 18080
+        iifname "br-lan" ip protocol tcp redirect to :18080
+
+        # UDP 透明拦截（DNS/NTP/QUIC/mDNS）→ deviceforge 对应端口
+        iifname "br-lan" ip protocol udp udp dport 53 redirect to :18053
+        iifname "br-lan" ip protocol udp udp dport 123 redirect to :18123
+        iifname "br-lan" ip protocol udp udp dport 443 redirect to :18443
+        iifname "br-lan" ip protocol udp udp dport 5353 redirect to :23353
+    }
+}
