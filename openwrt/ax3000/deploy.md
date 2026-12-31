@@ -15,7 +15,7 @@
 
 | 文件 | 说明 |
 |---|---|
-| `oneshare-proxy_1.0.0-r4_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk` | 安装包（opkg，v1.1.4） |
+| `oneshare-proxy_1.0.0-r5_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk` | 安装包（opkg，v1.1.4） |
 | `deploy.md` | 本文档 |
 
 安装包内容：
@@ -39,10 +39,10 @@
 
 ```sh
 # 电脑 → 路由器
-scp oneshare-proxy_1.0.0-r4_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk root@192.168.x.1:/tmp/
+scp oneshare-proxy_1.0.0-r5_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk root@192.168.x.1:/tmp/
 
 # 路由器上：直接装包本体（硬依赖只有 libc）
-opkg install /tmp/oneshare-proxy_1.0.0-r4_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk
+opkg install /tmp/oneshare-proxy_1.0.0-r5_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk
 
 # 可选：若软件源可用，再补装 TTL target 模块（让 TTL 归一化生效）
 opkg update && opkg install iptables-mod-ipopt
@@ -54,7 +54,7 @@ opkg update && opkg install iptables-mod-ipopt
   `/etc/init.d/oneshare restart`（或防火墙 reload）会自动补齐 TTL 规则。
 - 如确遇架构不匹配（`opkg print-architecture` 查看本机实际架构，AX3000 应为
   `arm_cortex-a7_neon-vfpv4`），可强制安装：
-  `opkg install --force-architecture /tmp/oneshare-proxy_1.0.0-r4_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk`。
+  `opkg install --force-architecture /tmp/oneshare-proxy_1.0.0-r5_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk`。
 
 安装后 `postinst` 会自动：写 `/etc/config/firewall` 的 `firewall.oneshare` include 段
 → 重载防火墙 → 启动服务 → 清 LuCI 缓存。
@@ -154,3 +154,8 @@ opkg remove oneshare-proxy
 7. **N1 与 AX3000 装混**：N1 是 `oneshare-proxy_1.0.0-rN_istoreos25.12_fw4-nftables.apk`（apk / aarch64 / nftables），
    AX3000 是 `oneshare-proxy_1.0.0-rN_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk`（opkg / ARMv7 / iptables），
    不要互装。
+8. **LuCI 后台全部 500 / `attempt to index upvalue 'fs' (a nil value)`**（r4 及更早版本）：
+   LuCI 控制器的 `require "nixio.fs"` 在部分 21.02 固件上返回 nil，菜单构建（`dispatcher`
+   `createtree`）对所有 LuCI 页面报错。r5 起控制器不再使用 `nixio.fs`，只用 Lua 标准库
+   `io` / `os` 读文件和执行命令；升级到 r5 即可恢复（`opkg install` 新 ipk 后无需重启设备，
+   刷新 LuCI 页面即可）。
