@@ -172,7 +172,8 @@ func (r *dnsResolver) cachedLocked(key string, query []byte, now time.Time) ([]b
 func queryDNSUpstream(query []byte, cfg config.DNSForgeConfig) ([]byte, string, error) {
 	servers := cfg.UpstreamServers
 	if len(servers) == 0 {
-		servers = []string{"1.1.1.1"}
+		// 默认国内可达 DNS（不用 1.1.1.1——国内校园网常不可达/超时，用户每次要手动改）。
+		servers = []string{"223.5.5.5", "114.114.114.114"}
 	}
 	index := int(atomic.AddUint32(&dnsServerCursor, 1)-1) % len(servers)
 	server := servers[index]

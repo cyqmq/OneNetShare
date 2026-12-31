@@ -361,7 +361,8 @@ func normalizeDNSServers(servers []string) []string {
 		}
 	}
 	if len(result) == 0 {
-		result = []string{"1.1.1.1"}
+		// 默认国内可达 DNS（不用 1.1.1.1——国内校园网常不可达/超时）。
+		result = []string{"223.5.5.5", "114.114.114.114"}
 	}
 	return result
 }

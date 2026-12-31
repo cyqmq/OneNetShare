@@ -85,3 +85,53 @@ chmod +x /etc/init.d/oneshare
 6. **上游**：proxy 直连校园网 WAN（N1 经主路由出网）。若需远程节点，另装 OpenClash 做
    节点、proxy 出口仍做防检测（混合），或 proxy 本身支持 socks 上游（看 config/auth）。
 7. **日志**：`/tmp/oneshare.log`（重启清空；要持久可改 config.json log.file）。
+
+---
+
+## 8. ipk 安装（推荐，免手配）
+
+```sh
+# 拷贝 ipk 到 N1：
+scp oneshare-proxy_1.0.0_aarch64_cortex-a53.ipk root@<N1-IP>:/tmp/
+# N1 上：
+opkg install /tmp/oneshare-proxy_1.0.0_aarch64_cortex-a53.ipk
+```
+ipk 自动装：`/usr/bin/oneshare-proxy` + `/etc/init.d/oneshare`（procd 自启）+
+`/etc/oneshare/config.json` + `/etc/nftables.d/oneshare-{redirect,ttl,quic2tcp}.nft`；
+postinst 自动 `enable` + `restart`。`fw4 reload` 使 nft 生效。
+
+> 架构：ipk 默认 `aarch64_cortex-a53`（N1/S905）。若 opkg 报架构不匹配，改 `-arch aarch64_generic` 重新打包
+> （`go run ./proxy/cmd/ipk-build -arch ...`）。
+
+---
+
+## 9. 健康检查（新增）
+
+```sh
+/usr/bin/oneshare-proxy -config /etc/oneshare/config.json -health
+```
+检查项：mode/enabled/listen、proxy 端口是否在听、DNS 上游（非 1.1.1.1）、DNS 实际解析、
+上游连通、auth 自动登录状态、deviceforge 防检测开关、nft 重定向/TTL/QUIC 规则、IPv6 转发。
+输出 `[PASS]/[WARN]/[FAIL]` + 汇总（FAIL>0 提示修复）。
+
+## 10. 导出诊断包（新增）
+
+```sh
+/usr/bin/oneshare-proxy -config /etc/oneshare/config.json -export-diag
+# 或指定路径：-export-diag /tmp/oneshare-diag.zip
+```
+生成 zip：`healthcheck.txt`（健康检查）+ `config.json`（密码已打码）+ `proxy.log` +
+`system.txt`（uname/ip addr/ip route/nft ruleset/IPv6 转发）。发回即可判读。
+
+## 11. 自动登录（auth，已内置）
+
+`config.json` 的 `auth.enabled=true`（N1 默认配置已开）、`provider="esurfing"`；
+**填入 `auth.username` / `auth.password` 即生效**（填了才跑，空则跳过）。
+健康检查的 `auth` 项会显示是否已填；`/status`（127.0.0.1:18089）也显示 auth 状态。
+
+## 12. 默认配置（开箱即用）
+
+- DNS 上游默认 **223.5.5.5 / 114.114.114.114**（不再回落 1.1.1.1）
+- `mode=redirect`、`listen_http=0.0.0.0:18080`、`tun.enabled=false`
+- 防检测：`deviceforge.enabled=true`（headers/DNS/NTP/captive）、`monitor.enabled=true`
+- `auth.enabled=true`（provider=esurfing，填账号密码即启用）

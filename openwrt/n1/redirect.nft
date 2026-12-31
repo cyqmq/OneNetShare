@@ -26,10 +26,10 @@ table inet oneshare_redirect {
         # TCP 透明拦截（HTTP/HTTPS/任意 TCP）→ proxy 18080
         iifname "br-lan" ip protocol tcp redirect to :18080
 
-        # UDP 透明拦截（DNS/NTP/QUIC/mDNS）→ deviceforge 对应端口
+        # UDP 透明拦截（DNS/NTP/mDNS）→ deviceforge 对应端口
+        # 注意：UDP 443（QUIC）不 redirect，由 quic2tcp.nft 直接 drop（逼客户端退 TCP 443）
         iifname "br-lan" ip protocol udp udp dport 53 redirect to :18053
         iifname "br-lan" ip protocol udp udp dport 123 redirect to :18123
-        iifname "br-lan" ip protocol udp udp dport 443 redirect to :18443
         iifname "br-lan" ip protocol udp udp dport 5353 redirect to :23353
     }
 }

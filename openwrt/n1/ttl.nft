@@ -1,0 +1,16 @@
+# OneNetShare TTL 归一化（N1 单口旁路由，br-lan）
+# 骗校园网共享检测：把出站/转发包 TTL 统一设回 65（基线按运营商实测微调）。
+# 注意：OpenWrt 22.03+ 用 nftables；接口名按实际（N1 单口旁路由=br-lan）。
+
+table inet oneshare_ttl {
+    chain raw_output {
+        type filter hook output priority raw; policy accept;
+        oif "br-lan" ip ttl { 2-64, 66-255 } ip ttl set 65
+        oif "br-lan" ip6 hoplimit { 2-64, 66-255 } ip6 hoplimit set 65
+    }
+    chain mangle_forward {
+        type filter hook forward priority mangle; policy accept;
+        oif "br-lan" ip ttl { 1-64, 66-255 } ip ttl set 65
+        oif "br-lan" ip6 hoplimit { 1-64, 66-255 } ip6 hoplimit set 65
+    }
+}

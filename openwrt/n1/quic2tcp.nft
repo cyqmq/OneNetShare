@@ -1,0 +1,12 @@
+# OneNetShare QUIC 逼 TCP（N1 单口旁路由，br-lan）
+# 丢弃 UDP 443，迫使客户端退到 TCP 443（proxy 透明拦截 + 防检测）。
+table inet oneshare_quic {
+    chain forward {
+        type filter hook forward priority filter; policy accept;
+        oif "br-lan" udp dport 443 drop
+    }
+    chain output {
+        type filter hook output priority filter; policy accept;
+        oif "br-lan" udp dport 443 drop
+    }
+}

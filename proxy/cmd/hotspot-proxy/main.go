@@ -142,6 +142,8 @@ func main() {
 	configPath := flag.String("config", "", "配置文件路径")
 	managedRoutesPath := flag.String("managed-routes", "", "管理路由配置文件路径")
 	dumpConfig := flag.Bool("dump-config", false, "输出默认配置模板到 stdout")
+	health := flag.Bool("health", false, "运行健康检查并输出报告")
+	exportDiagPath := flag.String("export-diag", "", "导出诊断包(zip)到指定路径（传空自动命名）")
 	flag.Parse()
 
 	if *showVersion {
@@ -150,6 +152,19 @@ func main() {
 	}
 	if *dumpConfig {
 		fmt.Print(config.DefaultJSON())
+		return
+	}
+	if *health {
+		fmt.Print(runHealthCheck(config.ResolveConfigPath(*configPath)))
+		return
+	}
+	if *exportDiagPath != "" || flagPassed("export-diag") {
+		p, derr := exportDiag(config.ResolveConfigPath(*configPath), *exportDiagPath)
+		if derr != nil {
+			fmt.Fprintln(os.Stderr, "导出诊断包失败:", derr)
+			os.Exit(1)
+		}
+		fmt.Println("已导出诊断包:", p)
 		return
 	}
 
