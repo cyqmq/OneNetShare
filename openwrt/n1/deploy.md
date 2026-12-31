@@ -91,14 +91,14 @@ chmod +x /etc/init.d/oneshare
 ## 7.4 ✅ OpenWrt 25.12 / iStoreOS 25.x（apk 版）——装 `.apk`（首选）
 
 25.12 起包管理器是 **apk v3（ADB 二进制格式）**，ipk 装不上。已提供 **apk 包**：
-`oneshare-proxy_1.0.0-r5_istoreos25.12_fw4-nftables.apk`（aarch64_cortex-a53，含二进制 + init + 配置 + 3 条 nft +
+`oneshare-proxy_1.0.0-r6_istoreos25.12_fw4-nftables.apk`（aarch64_cortex-a53，含二进制 + init + 配置 + 3 条 nft +
 25.x LuCI 页面 + 维护脚本）。
 
 ```sh
-scp oneshare-proxy_1.0.0-r5_istoreos25.12_fw4-nftables.apk root@<N1-IP>:/tmp/
+scp oneshare-proxy_1.0.0-r6_istoreos25.12_fw4-nftables.apk root@<N1-IP>:/tmp/
 # N1 上（未签名包必须 --allow-untrusted；--no-network 避免离线时卡在拉索引）：
-apk add --allow-untrusted --no-network /tmp/oneshare-proxy_1.0.0-r5_istoreos25.12_fw4-nftables.apk
-# 若提示依赖 libc 无法解析（极少见）：apk add --allow-untrusted /tmp/oneshare-proxy_1.0.0-r5_istoreos25.12_fw4-nftables.apk
+apk add --allow-untrusted --no-network /tmp/oneshare-proxy_1.0.0-r6_istoreos25.12_fw4-nftables.apk
+# 若提示依赖 libc 无法解析（极少见）：apk add --allow-untrusted /tmp/oneshare-proxy_1.0.0-r6_istoreos25.12_fw4-nftables.apk
 ```
 
 装完自动：启用自启 → 重载 fw4 → 启动服务 → 刷新 LuCI。管理页 `http://<N1-IP>:18090/`，
@@ -253,6 +253,9 @@ lsmod | grep macvlan || modprobe macvlan
      把 `wan2` 加入防火墙 `wan` 区域（fw4 的 NAT/转发才会覆盖它），`/etc/init.d/network reload` 拉起接口取 IP；
    - 认证线路自动派生两条：物理 WAN + `wan2`，都继承顶层账号密码，各自独立会话/心跳/状态文件；
    - 已存在且有 IPv4 的虚拟接口会跳过重建（重启服务不会反复重载网络）。
+   - 开机/重启时服务可能早于网络就绪：r6 起启动会先等默认路由出现（最多 60s），再建虚拟 WAN 并等其拿到 IPv4（最多 45s）；
+     逻辑接口名 `wan` 会通过 UCI（`network.wan.device/ifname`）解析成真实设备名；某条线的认证 worker 若因接口暂未就绪而退出，
+     会每 3s 自动重试，网络恢复后多线自动恢复，不需要手动重启服务。
 
 也可在管理页 `http://<N1-IP>:18090/` 的配置区启用「多线聚合开关」、虚拟 WAN 填 `wan2`，保存后重启服务。
 

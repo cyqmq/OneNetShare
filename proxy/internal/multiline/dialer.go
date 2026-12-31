@@ -258,8 +258,8 @@ func (d *Dialer) pick(avail []*line) *line {
 // countingConn 统计每条线路的流量与活动连接数。
 type countingConn struct {
 	net.Conn
-	l       *line
-	closed  atomic.Bool
+	l      *line
+	closed atomic.Bool
 }
 
 func (c *countingConn) Read(b []byte) (int, error) {

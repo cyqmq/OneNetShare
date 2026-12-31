@@ -266,9 +266,21 @@ func main() {
 	// 与诊断包读取。
 	// 多线聚合：按配置创建/修正 macvlan 虚拟 WAN（需要 kmod-macvlan；
 	// 已存在且有 IPv4 的虚拟接口会跳过，不会因服务重启反复重载网络）。
-	if cfg.Multiline.Enabled && cfg.Multiline.SetupMacvlan {
-		if serr := multiline.SetupMultiline(cfg, logger, "start"); serr != nil {
-			logger.Printf("[multiline-setup] %v", serr)
+	//
+	// 开机时 oneshare 服务可能早于网络就绪启动（默认路由/DHCP 还没好），
+	// 若此时解析线路，会把逻辑名 "wan" 当成接口名、worker 也会因无 IP 退出。
+	// 因此先等默认路由出现，再建虚拟 WAN，再等虚拟接口拿到 IPv4。
+	if cfg.Multiline.Enabled {
+		if !multiline.WaitForDefaultRoute(60 * time.Second) {
+			logger.Printf("[multiline] 等待默认路由超时（60s），继续启动；网络就绪后线路会自动重新解析")
+		}
+		if cfg.Multiline.SetupMacvlan {
+			if serr := multiline.SetupMultiline(cfg, logger, "start"); serr != nil {
+				logger.Printf("[multiline-setup] %v", serr)
+			}
+			if !multiline.WaitForInterfaceIPv4(cfg.Multiline.VirtualInterfaces, 45*time.Second) {
+				logger.Printf("[multiline] 等待虚拟 WAN %v 获取 IPv4 超时（45s），稍后由运行期重解析与 worker 重试接管", cfg.Multiline.VirtualInterfaces)
+			}
 		}
 	}
 	startAuthGroup(cfg, path, logger)
@@ -583,11 +595,22 @@ func startAuthGroup(cfg *config.Config, configPath string, logger *log.Logger) {
 		}
 		worker := auth.NewWorker(auth.Config{Provider: cfg.Auth.Provider, SessionsDir: sessionsDir, Options: opts}, mon)
 		go func(name string, m *auth.Monitor, w *auth.Worker) {
-			werr := w.Run(context.Background())
-			m.Stopped(werr)
-			group.Persist()
-			if werr != nil {
-				logger.Printf("[auth] 线路 %s worker 退出: %v", name, werr)
+			// 线路接口尚未就绪（如开机时 wan2 还没拿到 IPv4、接口暂不存在）时
+			// worker 会启动失败退出；不要永久放弃，定时重试直到接口就绪/进程退出。
+			const retryDelay = 3 * time.Second
+			fails := 0
+			for {
+				werr := w.Run(context.Background())
+				if werr == nil {
+					return
+				}
+				m.Stopped(werr)
+				group.Persist()
+				fails++
+				if fails == 1 || fails%20 == 0 {
+					logger.Printf("[auth] 线路 %s worker 退出: %v（%s 后重试）", name, werr, retryDelay)
+				}
+				time.Sleep(retryDelay)
 			}
 		}(line.Name, mon, worker)
 	}
@@ -625,6 +648,14 @@ func startReloadWatcher(loader *config.Loader, logger *log.Logger, routeManager 
 			}
 			if _, err := routeManager.ReloadIfChanged(); err != nil {
 				logger.Printf("managed routes 热重载失败: %v", err)
+			}
+			// 运行期重新解析多线线路：接口/DHCP/默认路由可能在服务启动后才就绪，
+			// 或网口状态变化后需要重新绑定；SetConfig 会保留同接口线路的统计。
+			if d := multiDialer.Load(); d != nil {
+				c := loader.Get()
+				if c.Multiline.Enabled {
+					d.SetConfig(c, multiline.ResolveLines(c))
+				}
 			}
 		}
 	}

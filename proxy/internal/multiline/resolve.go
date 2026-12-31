@@ -1,7 +1,11 @@
 package multiline
 
 import (
+	"context"
 	"net"
+	"os/exec"
+	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -56,10 +60,36 @@ func ResolveParent(cfg *config.Config) string {
 	if parent != "" && InterfaceExists(parent) {
 		return parent
 	}
+	// 配置写的是 UCI 逻辑接口名（如 wan），而真实 netdev 是 eth0 / eth0.2：
+	// 直接查 /etc/config/network 里的 device/ifname，比等默认路由就绪更可靠。
+	if dev := uciDevice(parent); dev != "" {
+		return dev
+	}
 	if dev := DefaultRouteInterface(); dev != "" {
 		return dev
 	}
 	return parent
+}
+
+// uciDevice 把 UCI 逻辑接口名（如 wan）解析为真实 netdev 名：
+// 读取 network.<name>.device（22.03+）或 network.<name>.ifname（21.02），
+// 且该设备必须真实存在；非 Linux 或 uci 不可用时返回空。
+func uciDevice(name string) string {
+	if name == "" || name == "sys_default" || runtime.GOOS != "linux" {
+		return ""
+	}
+	for _, key := range []string{"device", "ifname"} {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		out, err := exec.CommandContext(ctx, "uci", "-q", "get", "network."+name+"."+key).Output()
+		cancel()
+		if err != nil {
+			continue
+		}
+		if d := strings.TrimSpace(string(out)); d != "" && InterfaceExists(d) {
+			return d
+		}
+	}
+	return ""
 }
 
 // InterfaceExists 判断网络设备是否存在。
@@ -98,10 +128,14 @@ func resolveDevices(cfg *config.Config) ([]config.AuthLine, []string) {
 		case dev == "" || dev == "sys_default":
 			if d := getDefault(); d != "" {
 				dev = d
+			} else if u := uciDevice(parent); u != "" {
+				dev = u
 			}
 		case !InterfaceExists(dev) && (i == 0 || dev == parent):
 			if d := getDefault(); d != "" {
 				dev = d
+			} else if u := uciDevice(dev); u != "" {
+				dev = u
 			}
 		}
 		devs[i] = dev

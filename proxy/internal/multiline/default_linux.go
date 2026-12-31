@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // DefaultRouteInterface 从 /proc/net/route 解析 IPv4 默认路由所在设备
@@ -43,4 +44,43 @@ func DefaultRouteInterface() string {
 		}
 	}
 	return bestDev
+}
+
+// WaitForDefaultRoute 等待 IPv4 默认路由出现（开机时 oneshare 服务可能早于网络就绪启动）。
+// 超时返回 false；非 Linux 平台直接返回 true。
+func WaitForDefaultRoute(timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		if DefaultRouteInterface() != "" {
+			return true
+		}
+		if !time.Now().Before(deadline) {
+			return false
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+// WaitForInterfaceIPv4 等待指定接口出现并拿到 IPv4（DHCP 完成）。全部就绪返回 true。
+func WaitForInterfaceIPv4(names []string, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		all := true
+		for _, n := range names {
+			if n == "" {
+				continue
+			}
+			if !InterfaceExists(n) || InterfaceIPv4(n) == nil {
+				all = false
+				break
+			}
+		}
+		if all {
+			return true
+		}
+		if !time.Now().Before(deadline) {
+			return false
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
 }

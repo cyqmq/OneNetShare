@@ -194,10 +194,16 @@ func runHealthCheck(configPath string) string {
 				authOK := true
 				if needAuth {
 					authOK = false
-					if snap != nil {
+					// 与拨号器 LineUsable 判定保持一致：已登录、或在线免认证
+					// （online_unmanaged，verdict.OK=true）都算该线可用；
+					// 状态过期/登录失败/停止则不可用。
+					if snap != nil && !snap.UpdatedAt.IsZero() && time.Since(snap.UpdatedAt) <= authStaleAfter {
 						for _, ls := range snap.Lines {
 							if ls.Name == l.Name || ls.Interface == iface {
-								authOK = ls.LoggedIn
+								if ls.Verdict.State == "" {
+									ls.Verdict = snapLineVerdict(ls)
+								}
+								authOK = ls.Verdict.OK
 								break
 							}
 						}
@@ -640,6 +646,7 @@ func snapLineVerdict(ls auth.LineStatus) auth.Verdict {
 	ps := auth.Snapshot{
 		Enabled:         true,
 		Configured:      true,
+		UpdatedAt:       time.Now(),
 		Phase:           ls.Phase,
 		LoggedIn:        ls.LoggedIn,
 		UserIP:          ls.UserIP,

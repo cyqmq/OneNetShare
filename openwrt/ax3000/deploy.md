@@ -15,7 +15,7 @@
 
 | 文件 | 说明 |
 |---|---|
-| `oneshare-proxy_1.0.0-r8_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk` | 安装包（opkg，v1.1.4） |
+| `oneshare-proxy_1.0.0-r9_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk` | 安装包（opkg，v1.1.4） |
 | `deploy.md` | 本文档 |
 
 安装包内容：
@@ -40,10 +40,10 @@
 
 ```sh
 # 电脑 → 路由器
-scp oneshare-proxy_1.0.0-r8_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk root@192.168.x.1:/tmp/
+scp oneshare-proxy_1.0.0-r9_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk root@192.168.x.1:/tmp/
 
 # 路由器上：直接装包本体（硬依赖只有 libc）
-opkg install /tmp/oneshare-proxy_1.0.0-r8_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk
+opkg install /tmp/oneshare-proxy_1.0.0-r9_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk
 
 # 可选：若软件源可用，再补装 TTL target 模块（让 TTL 归一化生效）
 opkg update && opkg install iptables-mod-ipopt
@@ -55,7 +55,7 @@ opkg update && opkg install iptables-mod-ipopt
   `/etc/init.d/oneshare restart`（或防火墙 reload）会自动补齐 TTL 规则。
 - 如确遇架构不匹配（`opkg print-architecture` 查看本机实际架构，AX3000 应为
   `arm_cortex-a7_neon-vfpv4`），可强制安装：
-  `opkg install --force-architecture /tmp/oneshare-proxy_1.0.0-r8_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk`。
+  `opkg install --force-architecture /tmp/oneshare-proxy_1.0.0-r9_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk`。
 
 安装后 `postinst` 会自动：写 `/etc/config/firewall` 的 `firewall.oneshare` include 段
 → 重载防火墙 → 启动服务 → 清 LuCI 缓存。
@@ -154,6 +154,9 @@ lsmod | grep macvlan || modprobe macvlan
    - 认证线路自动派生为两条：物理 WAN（`wan`，自动解析为实际设备）+ `wan2`，都继承顶层 `auth.username/password`，
      各自独立会话/心跳/状态文件；
    - 已存在且已有 IPv4 的虚拟接口会跳过重建（重复重启服务不会反复重载网络）。
+   - 开机/重启时服务可能早于网络就绪：r9 起启动会先等默认路由出现（最多 60s），再建虚拟 WAN 并等其拿到 IPv4（最多 45s）；
+     逻辑接口名 `wan` 会通过 UCI（`network.wan.device/ifname`）解析成真实设备名；某条线的认证 worker 若因接口暂未就绪而退出，
+     会每 3s 自动重试，网络恢复后多线自动恢复，不需要手动重启服务。
 
 也可以直接打开管理页 `http://<路由器IP>:18090/` →「配置」区：把「多线聚合开关」设为启用、虚拟 WAN 填 `wan2`，保存后点「重启服务」。
 
