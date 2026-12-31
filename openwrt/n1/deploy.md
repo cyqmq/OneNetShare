@@ -1,4 +1,4 @@
-﻿# 斐讯 N1 部署 OneNetShare proxy（redirect 透明代理 + 防检测）
+# 斐讯 N1 部署 OneNetShare proxy（redirect 透明代理 + 防检测）
 
 > N1（aarch64，单口，无 Wi-Fi，已刷 iStoreOS）跑 **OneNetShare proxy**（`linux/arm64`），
 > `mode=redirect` 透明代理：手机流量经 nft REDIRECT 到 proxy 18080，proxy 用
@@ -91,14 +91,14 @@ chmod +x /etc/init.d/oneshare
 ## 7.4 ✅ OpenWrt 25.12 / iStoreOS 25.x（apk 版）——装 `.apk`（首选）
 
 25.12 起包管理器是 **apk v3（ADB 二进制格式）**，ipk 装不上。已提供 **apk 包**：
-`oneshare-proxy-1.0.0-r1.apk`（aarch64_cortex-a53，含二进制 + init + 配置 + 3 条 nft +
+`oneshare-proxy-1.0.0-r2.apk`（aarch64_cortex-a53，含二进制 + init + 配置 + 3 条 nft +
 25.x LuCI 页面 + 维护脚本）。
 
 ```sh
-scp oneshare-proxy-1.0.0-r1.apk root@<N1-IP>:/tmp/
+scp oneshare-proxy-1.0.0-r2.apk root@<N1-IP>:/tmp/
 # N1 上（未签名包必须 --allow-untrusted；--no-network 避免离线时卡在拉索引）：
-apk add --allow-untrusted --no-network /tmp/oneshare-proxy-1.0.0-r1.apk
-# 若提示依赖 libc 无法解析（极少见）：apk add --allow-untrusted /tmp/oneshare-proxy-1.0.0-r1.apk
+apk add --allow-untrusted --no-network /tmp/oneshare-proxy-1.0.0-r2.apk
+# 若提示依赖 libc 无法解析（极少见）：apk add --allow-untrusted /tmp/oneshare-proxy-1.0.0-r2.apk
 ```
 
 装完自动：启用自启 → 重载 fw4 → 启动服务 → 刷新 LuCI。管理页 `http://<N1-IP>:18090/`，
@@ -110,6 +110,9 @@ apk add --allow-untrusted --no-network /tmp/oneshare-proxy-1.0.0-r1.apk
   `go -C tools/apkbuild run . -bin ../../proxy/build/hotspot-proxy-linux-arm64 -n1 ../../openwrt/n1 -arch <arch>`）。
 - 打包器：`tools/apkbuild`（Go 独立模块，用 `github.com/M0Rf30/pkgformat/apk/adb` 写
   APKv3 ADB，无需 Linux/Docker/SDK）。
+- 代理数据面（redirect 模式）：nft 把 br-lan 全部 TCP 重定向到 18080；首字节为 HTTP 方法
+  大写字母才按明文 HTTP 解析改写（UA/headers 伪造），TLS（0x16）/其它二进制 TCP 按原始
+  隧道透传到 SO_ORIGINAL_DST 原目标（不再把 TLS 当 HTTP 解析报 `无效请求行` 断流）。
 
 ## 7.5 备选：手动安装包（不想用 apk / apk 不兼容时）
 
@@ -157,8 +160,17 @@ postinst 自动 `enable` + `restart`。`fw4 reload` 使 nft 生效。
 /usr/bin/oneshare-proxy -config /etc/oneshare/config.json -health
 ```
 检查项：mode/enabled/listen、proxy 端口是否在听、DNS 上游（非 1.1.1.1）、DNS 实际解析、
-上游连通、auth 自动登录状态、deviceforge 防检测开关、nft 重定向/TTL/QUIC 规则、IPv6 转发。
+上游连通、**default_route（WAN 出口 IPv4/默认路由，缺失会明确 FAIL）**、auth 配置、
+**auth_login（自动登录结果判定）**、deviceforge 防检测开关、nft 重定向/TTL/QUIC 规则、IPv6 转发。
 输出 `[PASS]/[WARN]/[FAIL]` + 汇总（FAIL>0 提示修复）。
+
+`auth_login` 判读：
+- `[PASS] 已登录成功`：最近认证/会话恢复成功，且心跳正常（显示 user_ip、认证时间、最近心跳）。
+- `[PASS] 网络在线（未由本机登录）`：探测 204 网络已通但未触发本机认证（可能其他设备认证/无需认证）。
+- `[FAIL] 登录失败`：显示具体错误（密码错/缺少 redirect/network unreachable…）+ 失败次数。
+- `[FAIL] 未登录（离线）`：网络检查连续失败或心跳连续 3 次失败（会话失效）。
+- `[WARN] 已登录但心跳异常` / `状态过期（proxy 可能已停）` / `启动中`。
+健康检查 CLI 是独立进程，读 `/tmp/oneshare-auth-state.json`（proxy 运行时写入）。
 
 ## 10. 导出诊断包（新增）
 
@@ -166,14 +178,31 @@ postinst 自动 `enable` + `restart`。`fw4 reload` 使 nft 生效。
 /usr/bin/oneshare-proxy -config /etc/oneshare/config.json -export-diag
 # 或指定路径：-export-diag /tmp/oneshare-diag.zip
 ```
-生成 zip：`healthcheck.txt`（健康检查）+ `config.json`（密码已打码）+ `proxy.log` +
-`system.txt`（uname/ip addr/ip route/nft ruleset/IPv6 转发）。发回即可判读。
+生成 zip：`healthcheck.txt`（健康检查）+ `config.json`（密码已打码）+ `auth-status.json`
+（自动登录监控状态/最近事件）+ `proxy.log` + `system.txt`（uname/ip addr/ip route/nft ruleset/IPv6 转发）。
+发回即可判读。
 
-## 11. 自动登录（auth，已内置）
+## 11. 自动登录（auth）与登录监控
 
 `config.json` 的 `auth.enabled=true`（N1 默认配置已开）、`provider="esurfing"`；
 **填入 `auth.username` / `auth.password` 即生效**（填了才跑，空则跳过）。
-健康检查的 `auth` 项会显示是否已填；`/status`（127.0.0.1:18089）也显示 auth 状态。
+
+**登录判定（Monitor）**：esurfing 客户端把生命周期事件结构化上报给 `internal/auth.Monitor`：
+- `login_ok=true`：认证成功（新登录或会话恢复成功，服务端返回 keep-url）→ 进入心跳保活；
+  每次心跳成功刷新「最近心跳」，连续 3 次心跳失败判定会话失效（离线）并触发重认证。
+- 认证失败记录 `last_auth_error`（如密码错误/缺少 redirect/network unreachable）与累计次数，
+  进入指数退避重试；网络恢复（204/302）后自动重新认证。
+- 阶段 `phase`：`disabled` / `not_configured` / `starting` / `online`（已登录）/
+  `online_unmanaged`（网络在线但非本机登录）/ `auth_in_progress` / `auth_failed` / `offline` / `stopped`。
+
+**在哪看**：
+- 内置管理页 `http://<N1-IP>:18090/` 顶部「自动登录状态」卡片（徽章：已登录成功/登录失败/…，
+  每 5 秒自动刷新；显示 user_ip、最近成功/尝试时间、心跳、错误原因、最近事件）。
+- 接口：`GET /api/auth`（JSON：`snapshot` + `verdict`）、`/api/health` 的 `auth_login` 项。
+- `GET http://127.0.0.1:18089/status`：`auth_state=… login_ok=… phase=… last_err=…`。
+- 状态文件：`/tmp/oneshare-auth-state.json`（tmpfs，重启清空；供 `-health`/诊断包读取）。
+- 日志：`[auth:<level>]`（`[auth:ok] 认证成功 user_ip=…`、`[auth:error] auth failed: …`、
+  `[auth:warn] send heartbeat error: …`）。
 
 ## 12. 默认配置（开箱即用）
 

@@ -1,4 +1,9 @@
-# 斐讯 N1 + iStoreOS 旁路由（用户已刷好，首选）
+# 斐讯 N1 + iStoreOS（初始规划笔记）
+
+> ⚠️ **实际部署以 `n1/deploy.md` 为准**：实机是 **iStoreOS 25.12.5（apk 包管理器，LuCI 为
+> ucode+JS）+ 主路由形态**（br-lan 192.168.100.1/24 自带 Wi-Fi AP，eth0 是 WAN 静态 IP），
+> 不装 OpenClash；直接装 `oneshare-proxy-1.0.0-r2.apk`（redirect 透明代理 + 防检测 + 自动登录监控）。
+> 本文下面关于「旁路由 / opkg / OpenClash / 旧 Lua LuCI」的内容仅作早期备选记录。
 
 > 用户已有**斐讯 N1**（Amlogic S905，aarch64，2GB RAM，8GB eMMC，**单千兆口，无 Wi-Fi**），
 > 已刷 **iStoreOS**。比 Windows VM 方案更省事：真机旁路由，无需建虚拟机。

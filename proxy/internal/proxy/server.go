@@ -227,6 +227,11 @@ func isLocalTarget(dst string) bool {
 }
 
 func (s *Server) handleTunnel(client *net.TCPConn, dst string) {
+	s.tunnel(client, bufio.NewReaderSize(client, 32768), dst)
+}
+
+// tunnel 把已缓冲的 reader + client 原样透传到 dst（TLS/任意非 HTTP TCP）。
+func (s *Server) tunnel(client *net.TCPConn, reader *bufio.Reader, dst string) {
 	if isLocalTarget(dst) {
 		return
 	}
@@ -237,7 +242,6 @@ func (s *Server) handleTunnel(client *net.TCPConn, dst string) {
 	}
 	defer target.Close()
 
-	reader := bufio.NewReaderSize(client, 32768)
 	if s.monitor != nil {
 		s.monitor.InspectTLS(client, reader, client.RemoteAddr().String(), dst)
 	}
@@ -255,8 +259,24 @@ func (s *Server) handleTunnel(client *net.TCPConn, dst string) {
 	wg.Wait()
 }
 
+// looksLikeHTTPStart 判断首字节是否可能是 HTTP 请求行开头：HTTP 方法均为大写字母
+// （GET/POST/CONNECT/...）；TLS ClientHello 是 0x16，SSH 是 'S'（会被当 HTTP 解析后失败，
+// 极少见，不影响）。非大写字母的流量一律按原始 TCP 隧道透传。
+func looksLikeHTTPStart(b byte) bool { return b >= 'A' && b <= 'Z' }
+
 func (s *Server) handleTransparentHTTP(client *net.TCPConn, dst string) {
 	reader := bufio.NewReader(client)
+	// redirect 模式把 br-lan 的全部 TCP 重定向到本端口；只有明文 HTTP 才能解析改写。
+	// 首字节非大写字母（TLS ClientHello=0x16、SSH、其它二进制协议）→ 按原始 TCP 隧道
+	// 透传到原目标（SO_ORIGINAL_DST），否则手机 HTTPS 会被当作 HTTP 解析失败断开。
+	head, perr := reader.Peek(1)
+	if perr != nil {
+		return
+	}
+	if !looksLikeHTTPStart(head[0]) {
+		s.tunnel(client, reader, dst)
+		return
+	}
 	req, err := headers.ParseRequest(reader)
 	if err != nil {
 		s.logger.Printf("[http] %v", err)

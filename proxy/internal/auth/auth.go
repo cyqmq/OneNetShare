@@ -30,11 +30,36 @@ const (
 )
 
 // Event is a lifecycle/log event emitted by a provider.
+//
+// Kind is empty for plain log lines; structured lifecycle events set Kind
+// (see Kind* constants in monitor.go) and the matching detail field so a
+// Monitor (or any other Sink) can judge login state without parsing text.
 type Event struct {
 	Level   string
 	Message string
 	Time    time.Time
+
+	Kind        string // "" = plain log; otherwise Kind* below
+	Status      string // KindStatus: online / auth / offline
+	UserIP      string // KindAuthOK
+	Err         string // KindAuthFail / KindHeartbeatFail / KindSessionResumeFail
+	Interval    int    // KindHeartbeat: heartbeat interval in seconds
+	Consecutive int    // KindHeartbeatFail: consecutive failure count
 }
+
+// Structured event kinds emitted by providers (all optional; plain events
+// with empty Kind still reach log sinks).
+const (
+	KindStart             = "start"               // provider loop started
+	KindStatus            = "status"              // network/auth status transition (Status field)
+	KindAuthStart         = "auth_start"          // an auth attempt began
+	KindAuthOK            = "auth_ok"             // login confirmed (fresh login or session resumed), UserIP set
+	KindAuthFail          = "auth_fail"           // auth attempt rejected/failed, Err set
+	KindHeartbeat         = "heartbeat"           // keepalive heartbeat succeeded, Interval set
+	KindHeartbeatFail     = "heartbeat_fail"      // keepalive heartbeat failed, Err + Consecutive set
+	KindSessionResume     = "session_resume"      // resumed previous session
+	KindSessionResumeFail = "session_resume_fail" // could not resume previous session
+)
 
 // Sink receives provider events (status, auth result, heartbeat, logs).
 type Sink interface {

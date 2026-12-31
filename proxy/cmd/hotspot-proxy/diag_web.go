@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"hotspot-proxy/internal/auth"
 )
 
 // startWebUI 启动内置管理页（:18090，不依赖 LuCI 版本，OpenWrt 25.12 也可用）。
@@ -25,6 +27,19 @@ func startWebUI(configPath string, logger *log.Logger) {
 	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte(runHealthCheck(configPath)))
+	})
+
+	mux.HandleFunc("/api/auth", func(w http.ResponseWriter, r *http.Request) {
+		// 自动登录监控：登录是否成功（已登录/失败原因/最近心跳/最近事件）
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		resp := map[string]any{"available": false}
+		if mon := authMon.Load(); mon != nil {
+			snap := mon.Snapshot()
+			resp = map[string]any{"available": true, "snapshot": snap, "verdict": snap.Verdict(time.Now(), authStaleAfter)}
+		} else if snap, err := auth.LoadSnapshot(auth.DefaultStatePath()); err == nil && snap != nil {
+			resp = map[string]any{"available": true, "snapshot": snap, "verdict": snap.Verdict(time.Now(), authStaleAfter)}
+		}
+		_ = json.NewEncoder(w).Encode(resp)
 	})
 
 	mux.HandleFunc("/api/log", func(w http.ResponseWriter, r *http.Request) {
@@ -222,6 +237,9 @@ label{display:block;font-size:13px;margin:8px 0 3px;color:#374151}
 input[type=text],input[type=password]{width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #d1d5db;border-radius:6px;font-size:13px}
 .row{display:flex;gap:12px;flex-wrap:wrap}.row>div{flex:1;min-width:200px}
 .msg{font-size:12px;color:#059669;margin-top:6px}
+.badge{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:10px;margin-left:8px;vertical-align:middle;background:#e5e7eb;color:#374151}
+.badge.ok{background:#d1fae5;color:#065f46}.badge.warn{background:#fef3c7;color:#92400e}.badge.fail{background:#fee2e2;color:#991b1b}
+#auth_detail{font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
 </style></head><body>
 <header>OneNetShare 透明代理 + 防检测</header>
 <main>
@@ -230,6 +248,10 @@ input[type=text],input[type=password]{width:100%;box-sizing:border-box;padding:7
 <button onclick="restart()">重启服务</button>
 <button class="gray" onclick="location.href='/api/export'">导出诊断包 (zip)</button>
 <span id="msg" class="msg"></span>
+</div>
+<div class="card"><h3>自动登录状态<span id="auth_badge" class="badge">…</span></h3>
+<div id="auth_detail">加载中...</div>
+<pre id="auth_recent" style="margin-top:8px;max-height:150px;display:none"></pre>
 </div>
 <div class="card"><h3>健康检查</h3><pre id="health">加载中...</pre></div>
 <div class="card"><h3>配置（自动登录 / DNS 上游）</h3>
@@ -259,6 +281,27 @@ async function refresh(){
     $('username').value=g.username||'';$('dns_upstreams').value=(g.dns_upstreams||[]).join(',');
   }catch(e){$('health').textContent='加载失败: '+e}
 }
+const ts=x=>(!x||String(x).indexOf('0001-')===0)?'':new Date(x).toLocaleString();
+async function refreshAuth(){
+  try{
+    const a=await fetch('/api/auth').then(r=>r.json());
+    const badge=$('auth_badge');
+    if(!a.available){badge.textContent='未知';badge.className='badge';$('auth_detail').textContent='未找到自动登录状态（proxy 未运行？）';$('auth_recent').style.display='none';return;}
+    const v=a.verdict||{},s=a.snapshot||{};
+    badge.textContent=v.label||'未知';badge.className='badge '+(v.ok?'ok':(v.fail?'fail':'warn'));
+    const L=[];
+    L.push('判定: '+(v.detail||''));
+    L.push('阶段: '+(s.phase||'-')+'    本机已登录: '+(s.logged_in?'是':'否')+(s.user_ip?('    user_ip: '+s.user_ip):''));
+    if(ts(s.last_auth_success)) L.push('最近登录成功: '+ts(s.last_auth_success));
+    if(ts(s.last_auth_attempt)) L.push('最近尝试登录: '+ts(s.last_auth_attempt)+'    (尝试 '+s.auth_attempts+' 次 / 成功 '+s.auth_successes+' 次 / 失败 '+s.auth_failures+' 次)');
+    if(ts(s.last_heartbeat)) L.push('最近心跳: '+ts(s.last_heartbeat)+(s.heartbeat_interval?('  间隔 '+s.heartbeat_interval+'s'):'')+(s.heartbeat_fails?('  连续失败 '+s.heartbeat_fails+' 次'):''));
+    if(s.last_auth_error) L.push('最近登录错误: '+s.last_auth_error+(ts(s.last_auth_error_at)?('  @ '+ts(s.last_auth_error_at)):''));
+    if(s.last_heartbeat_error) L.push('最近心跳错误: '+s.last_heartbeat_error);
+    $('auth_detail').textContent=L.join('\n');
+    const rec=(s.recent||[]).slice().reverse();
+    if(rec.length){$('auth_recent').style.display='block';$('auth_recent').textContent=rec.join('\n');}else{$('auth_recent').style.display='none';}
+  }catch(e){$('auth_detail').textContent='加载自动登录状态失败: '+e;}
+}
 async function saveCfg(){
   const body=new URLSearchParams({auth_enabled:$('auth_enabled').value,provider:$('provider').value,username:$('username').value,password:$('password').value,dns_upstreams:$('dns_upstreams').value});
   const r=await fetch('/api/config',{method:'POST',body});
@@ -270,6 +313,7 @@ async function restart(){
   $('msg').textContent=await fetch('/api/restart',{method:'POST'}).then(r=>r.text());
   setTimeout(()=>{refresh();$('msg').textContent=''},3000);
 }
-refresh();
+refresh();refreshAuth();
+setInterval(refreshAuth,5000);
 </script></body></html>
 `

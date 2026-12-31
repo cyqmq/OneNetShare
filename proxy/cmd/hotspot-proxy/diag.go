@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"net"
@@ -12,8 +13,12 @@ import (
 	"strings"
 	"time"
 
+	"hotspot-proxy/internal/auth"
 	"hotspot-proxy/internal/config"
 )
+
+// authStaleAfter: 自动登录状态文件超过这段时间未更新即视为过期（进程可能已停）。
+const authStaleAfter = 5 * time.Minute
 
 // healthItem 是健康检查的一项结果。
 type healthItem struct {
@@ -119,6 +124,26 @@ func runHealthCheck(configPath string) string {
 	if cfg.Auth.Enabled {
 		if cfg.Auth.Username != "" && cfg.Auth.Password != "" {
 			add("auth", "PASS", fmt.Sprintf("provider=%s 已配置用户名/密码", cfg.Auth.Provider))
+			// 5b. 登录结果判定：proxy 进程把自动登录状态写到 /tmp/oneshare-auth-state.json
+			if snap, serr := auth.LoadSnapshot(auth.DefaultStatePath()); serr != nil || snap == nil {
+				add("auth_login", "WARN", "未找到自动登录运行状态（proxy 未运行或尚未写入状态文件）")
+			} else if !snap.Enabled || !snap.Configured {
+				add("auth_login", "WARN", "状态文件显示自动登录未启用/未配置（改完配置需重启服务）")
+			} else {
+				v := snap.Verdict(time.Now(), authStaleAfter)
+				st := "INFO"
+				switch v.State {
+				case auth.StateLoggedIn, auth.StateOnlineUnmanaged:
+					st = "PASS"
+				case auth.StateInProgress, auth.StateStarting:
+					st = "INFO"
+				case auth.StateAuthFailed, auth.StateOffline:
+					st = "FAIL"
+				default:
+					st = "WARN"
+				}
+				add("auth_login", st, v.Label+"："+v.Detail)
+			}
 		} else {
 			add("auth", "WARN", "enabled=true 但 username/password 为空（填了才会自动登录）")
 		}
@@ -142,6 +167,48 @@ func runHealthCheck(configPath string) string {
 
 	// --- 7. 系统级检查（仅 Linux/OpenWrt）---
 	if runtime.GOOS == "linux" {
+		// WAN 默认路由 / 出口 IPv4（无 WAN 时 DNS、代理、自动登录全部不可用）
+		if out, derr := exec.Command("ip", "-4", "route", "show", "default").CombinedOutput(); derr == nil {
+			first := ""
+			for _, ln := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+				if strings.TrimSpace(ln) != "" {
+					first = strings.TrimSpace(ln)
+					break
+				}
+			}
+			if first == "" {
+				add("default_route", "FAIL", "无 IPv4 默认路由（WAN 未获取地址/网关）→ 代理、DNS 与自动登录均无法联网")
+			} else {
+				dev := ""
+				fields := strings.Fields(first)
+				for i := 0; i+1 < len(fields); i++ {
+					if fields[i] == "dev" {
+						dev = fields[i+1]
+					}
+				}
+				v4 := ""
+				if dev != "" {
+					if ifc, ierr := net.InterfaceByName(dev); ierr == nil {
+						if addrs, aerr := ifc.Addrs(); aerr == nil {
+							for _, a := range addrs {
+								if ipn, ok := a.(*net.IPNet); ok && ipn.IP.To4() != nil {
+									v4 = ipn.String()
+									break
+								}
+							}
+						}
+					}
+				}
+				switch {
+				case dev != "" && v4 == "":
+					add("default_route", "FAIL", fmt.Sprintf("默认路由 %s 但出口 %s 无 IPv4 地址 → 无法联网（检查 WAN 配置/网线/上游）", first, dev))
+				case v4 != "":
+					add("default_route", "PASS", fmt.Sprintf("%s（%s %s）", first, dev, v4))
+				default:
+					add("default_route", "PASS", first)
+				}
+			}
+		}
 		// nft 重定向规则
 		rsAll := ""
 		if out, err := exec.Command("nft", "list", "ruleset").CombinedOutput(); err == nil {
@@ -245,6 +312,15 @@ func exportDiag(configPath, outPath string) (string, error) {
 	// 脱敏配置
 	if raw, rerr := os.ReadFile(configPath); rerr == nil {
 		add("config.json", sanitizeConfig(raw))
+	}
+
+	// 自动登录运行状态（判断是否登录成功；进程内快照优先，其次状态文件）
+	if mon := authMon.Load(); mon != nil {
+		if b, merr := json.MarshalIndent(mon.Snapshot(), "", "  "); merr == nil {
+			add("auth-status.json", append(b, '\n'))
+		}
+	} else if raw, rerr := os.ReadFile(auth.DefaultStatePath()); rerr == nil {
+		add("auth-status.json", raw)
 	}
 
 	// 日志文件

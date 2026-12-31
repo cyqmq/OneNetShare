@@ -22,13 +22,13 @@ import (
 
 // Client 天翼校园网认证客户端
 type Client struct {
-	Config          *Config
-	Log             *log.Logger
-	HttpClient      *http.Client
-	Ctx             context.Context
-	Cancel          context.CancelFunc
-	cipher          Cipher
-	heartBeatTicker *time.Ticker
+	Config                *Config
+	Log                   *log.Logger
+	HttpClient            *http.Client
+	Ctx                   context.Context
+	Cancel                context.CancelFunc
+	cipher                Cipher
+	heartBeatTicker       *time.Ticker
 	lastHeartbeatInterval int
 
 	UserIP     string
@@ -55,11 +55,13 @@ type Client struct {
 	TermUrl     string
 	RedirectUrl string
 
-	OnStatusChange func(status string)
-	OnAuthSuccess  func(userIP string)
-	OnHeartbeat    func(interval int)
-	OnBeforeAuth   func()
-	OnLog          func(level, msg string)
+	OnStatusChange  func(status string)
+	OnAuthSuccess   func(userIP string)
+	OnAuthFail      func(err error)
+	OnHeartbeat     func(interval int)
+	OnHeartbeatFail func(err error, consecutive int)
+	OnBeforeAuth    func()
+	OnLog           func(level, msg string)
 
 	authed       atomic.Bool // 认证成功后置位；Logout 据此决定是否发送 term
 	lastAuthFail time.Time
@@ -134,6 +136,7 @@ const fallbackProbeTimeout = 4 * time.Second
 //     超时；IP 直连可区分「会话失效（被 BRAS 劫持 302）」「仅 DNS 受损（有响应）」
 //     「真黑洞（全部超时）」三种状态，避免把可恢复状态误判成黑洞反复重认证；
 //  2. discoverRedirectEntry：探针被劫持时 302 的 Location 即门户入口。
+//
 // 候选为国内公共 DNS 的 HTTP 端点（实测稳定响应 404，延迟 <50ms）。
 var fallbackProbeURLs = []string{
 	"http://223.5.5.5/",
@@ -293,7 +296,6 @@ func (c *Client) authBackoff() time.Duration {
 	return base << uint(shift)
 }
 
-
 // Start 启动客户端主循环，定期检测网络状态并发送心跳
 func (c *Client) Start() {
 	c.logln("info", "client start")
@@ -363,6 +365,9 @@ func (c *Client) onHeartbeatError(err error) {
 	c.logf("warn", "send heartbeat error: %v", err)
 	c.consecutiveHeartbeatFails++
 	c.logf("warn", "heartbeat failed (%d consecutive)", c.consecutiveHeartbeatFails)
+	if c.OnHeartbeatFail != nil {
+		c.OnHeartbeatFail(err, c.consecutiveHeartbeatFails)
+	}
 	if c.consecutiveHeartbeatFails >= blackholeReauthThreshold {
 		c.logln("warn", "heartbeat failed repeatedly, forcing re-auth")
 		c.consecutiveHeartbeatFails = 0
@@ -585,6 +590,10 @@ func (c *Client) HandleRedirect(resp *http.Response) error {
 		c.logf("warn", "auth failed: %v", err)
 		c.lastAuthFail = time.Now()
 		c.consecutiveAuthFails++
+		c.authed.Store(false) // 认证失败：会话已被 resetSession 清空，不再视为已登录
+		if c.OnAuthFail != nil {
+			c.OnAuthFail(err)
+		}
 		if c.OnStatusChange != nil {
 			c.OnStatusChange("offline")
 		}

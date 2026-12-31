@@ -3,6 +3,7 @@ package esurfing
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"hotspot-proxy/internal/auth"
@@ -35,23 +36,40 @@ func (Provider) Run(ctx context.Context, cfg auth.Config, sink auth.Sink) error 
 	}
 
 	c.OnStatusChange = func(status string) {
-		sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(), Message: "status=" + status})
+		sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(), Kind: auth.KindStatus, Status: status,
+			Message: "status=" + status})
 	}
 	c.OnAuthSuccess = func(userIP string) {
-		sink.Emit(auth.Event{Level: auth.LevelOK, Time: time.Now(), Message: fmt.Sprintf("认证成功 user_ip=%s", userIP)})
+		sink.Emit(auth.Event{Level: auth.LevelOK, Time: time.Now(), Kind: auth.KindAuthOK, UserIP: userIP,
+			Message: fmt.Sprintf("认证成功 user_ip=%s", userIP)})
 		if cfg.SessionsDir != "" {
 			if err := SaveSession(cfg.SessionsDir, "main", sessionData(c, ec)); err != nil {
 				sink.Emit(auth.Event{Level: auth.LevelWarn, Time: time.Now(), Message: "保存会话失败: " + err.Error()})
 			}
 		}
 	}
+	c.OnAuthFail = func(err error) {
+		sink.Emit(auth.Event{Level: auth.LevelError, Time: time.Now(), Kind: auth.KindAuthFail, Err: err.Error(),
+			Message: fmt.Sprintf("auth failed: %v", err)})
+	}
 	c.OnHeartbeat = func(interval int) {
-		sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(), Message: fmt.Sprintf("心跳 interval=%ds", interval)})
+		sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(), Kind: auth.KindHeartbeat, Interval: interval,
+			Message: fmt.Sprintf("心跳 interval=%ds", interval)})
+	}
+	c.OnHeartbeatFail = func(err error, consecutive int) {
+		sink.Emit(auth.Event{Level: auth.LevelWarn, Time: time.Now(), Kind: auth.KindHeartbeatFail,
+			Err: err.Error(), Consecutive: consecutive,
+			Message: fmt.Sprintf("send heartbeat error: %v（连续 %d 次）", err, consecutive)})
 	}
 	c.OnBeforeAuth = func() {
-		sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(), Message: "开始认证"})
+		sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(), Kind: auth.KindAuthStart, Message: "开始认证"})
 	}
 	c.OnLog = func(level, msg string) {
+		// 这三类已由 OnAuthFail / OnHeartbeatFail 以结构化事件上报，跳过避免重复。
+		if strings.HasPrefix(msg, "auth failed:") || strings.HasPrefix(msg, "send heartbeat error:") ||
+			strings.HasPrefix(msg, "heartbeat failed (") {
+			return
+		}
 		switch level {
 		case "warn", "error", "ok":
 			sink.Emit(auth.Event{Level: level, Time: time.Now(), Message: msg})
@@ -61,16 +79,19 @@ func (Provider) Run(ctx context.Context, cfg auth.Config, sink auth.Sink) error 
 	// 尝试恢复上次会话（进程重启后免重认证）。
 	if cfg.SessionsDir != "" {
 		if sd, err := LoadSession(cfg.SessionsDir, "main"); err == nil {
-			sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(), Message: "发现上次会话，尝试恢复"})
+			sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(), Kind: auth.KindSessionResume,
+				Message: "发现上次会话，尝试恢复"})
 			if c.TryResume(sd) {
-				sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(), Message: "会话恢复成功"})
+				sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(), Kind: auth.KindSessionResume,
+					Message: "会话恢复成功"})
 			} else {
-				sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(), Message: "会话恢复失败，将重新认证"})
+				sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(), Kind: auth.KindSessionResumeFail,
+					Message: "会话恢复失败，将重新认证"})
 			}
 		}
 	}
 
-	sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(),
+	sink.Emit(auth.Event{Level: auth.LevelInfo, Time: time.Now(), Kind: auth.KindStart,
 		Message: fmt.Sprintf("启动（username_set=%v bind=%q ua=%q）", ec.Username != "", ec.BindInterface, ec.UserAgent)})
 	c.Start() // 阻塞直到 ctx 取消
 	return nil
