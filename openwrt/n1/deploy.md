@@ -91,14 +91,14 @@ chmod +x /etc/init.d/oneshare
 ## 7.4 ✅ OpenWrt 25.12 / iStoreOS 25.x（apk 版）——装 `.apk`（首选）
 
 25.12 起包管理器是 **apk v3（ADB 二进制格式）**，ipk 装不上。已提供 **apk 包**：
-`oneshare-proxy-1.0.0-r4.apk`（aarch64_cortex-a53，含二进制 + init + 配置 + 3 条 nft +
+`oneshare-proxy_1.0.0-r4_istoreos25.12_fw4-nftables.apk`（aarch64_cortex-a53，含二进制 + init + 配置 + 3 条 nft +
 25.x LuCI 页面 + 维护脚本）。
 
 ```sh
-scp oneshare-proxy-1.0.0-r4.apk root@<N1-IP>:/tmp/
+scp oneshare-proxy_1.0.0-r4_istoreos25.12_fw4-nftables.apk root@<N1-IP>:/tmp/
 # N1 上（未签名包必须 --allow-untrusted；--no-network 避免离线时卡在拉索引）：
-apk add --allow-untrusted --no-network /tmp/oneshare-proxy-1.0.0-r4.apk
-# 若提示依赖 libc 无法解析（极少见）：apk add --allow-untrusted /tmp/oneshare-proxy-1.0.0-r4.apk
+apk add --allow-untrusted --no-network /tmp/oneshare-proxy_1.0.0-r4_istoreos25.12_fw4-nftables.apk
+# 若提示依赖 libc 无法解析（极少见）：apk add --allow-untrusted /tmp/oneshare-proxy_1.0.0-r4_istoreos25.12_fw4-nftables.apk
 ```
 
 装完自动：启用自启 → 重载 fw4 → 启动服务 → 刷新 LuCI。管理页 `http://<N1-IP>:18090/`，

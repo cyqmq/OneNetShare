@@ -15,7 +15,7 @@
 
 | 文件 | 说明 |
 |---|---|
-| `oneshare-proxy_1.0.0_arm_cortex-a7_neon-vfpv4.ipk` | 安装包（opkg，v1.1.4） |
+| `oneshare-proxy_1.0.0-r4_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk` | 安装包（opkg，v1.1.4） |
 | `deploy.md` | 本文档 |
 
 安装包内容：
@@ -36,25 +36,25 @@
 
 ```sh
 # 电脑 → 路由器
-scp oneshare-proxy_1.0.0_arm_cortex-a7_neon-vfpv4.ipk root@192.168.x.1:/tmp/
+scp oneshare-proxy_1.0.0-r4_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk root@192.168.x.1:/tmp/
 
 # 路由器上（先确保软件源可访问；只需要装 iptables-mod-ipopt 这个内核模块包）
 opkg update
 opkg install iptables-mod-ipopt          # 若已装会提示 already installed；离线时跳过，见下
-opkg install /tmp/oneshare-proxy_1.0.0_arm_cortex-a7_neon-vfpv4.ipk
+opkg install /tmp/oneshare-proxy_1.0.0-r4_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk
 ```
 
 如果 `opkg install iptables-mod-ipopt` 因内核版本/源不匹配失败（QSDK 定制内核常见），
 包本体仍可安装（TTL 一项会 WARN，UA/headers/DNS/QUIC/IPv6/透明代理仍生效）：
 
 ```sh
-opkg install --force-depends /tmp/oneshare-proxy_1.0.0_arm_cortex-a7_neon-vfpv4.ipk
+opkg install --force-depends /tmp/oneshare-proxy_1.0.0-r4_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk
 ```
 
 如果提示架构不匹配（`opkg print-architecture` 查看本机实际架构）：
 
 ```sh
-opkg install --force-architecture --force-depends /tmp/oneshare-proxy_1.0.0_arm_cortex-a7_neon-vfpv4.ipk
+opkg install --force-architecture --force-depends /tmp/oneshare-proxy_1.0.0-r4_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk
 ```
 
 安装后 `postinst` 会自动：写 `/etc/config/firewall` 的 `firewall.oneshare` include 段
@@ -124,7 +124,7 @@ UDP 443 丢弃逼回 TCP，IPv6 转发被丢弃。
 
 ```sh
 # 升级：配置是 conffile，opkg 会保留 /etc/oneshare/config.json
-opkg install /tmp/oneshare-proxy_<新版本>_arm_cortex-a7_neon-vfpv4.ipk
+opkg install /tmp/oneshare-proxy_<新版本>_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk
 
 # 卸载（恢复原状：删 include 段 + 清 iptables 链 + 重载防火墙 + 删配置/日志/LuCI 缓存）
 opkg remove oneshare-proxy
@@ -152,6 +152,6 @@ opkg remove oneshare-proxy
    分载启用后，已建立连接的转发包会绕过 iptables `FORWARD` / `POSTROUTING`，
    导致 TTL 归一化与 QUIC 丢包对分载流量不生效（透明代理重定向在 nat 表首包仍生效，
    但 TTL/QUIC 是防共享检测的关键）。保存防火墙设置会触发 reload → fw3 include 自动重建本插件链。
-7. **N1 与 AX3000 装混**：N1 是 `oneshare-proxy-1.0.0-rN.apk`（apk / aarch64 / nftables），
-   AX3000 是 `oneshare-proxy_1.0.0_arm_cortex-a7_neon-vfpv4.ipk`（opkg / ARMv7 / iptables），
+7. **N1 与 AX3000 装混**：N1 是 `oneshare-proxy_1.0.0-rN_istoreos25.12_fw4-nftables.apk`（apk / aarch64 / nftables），
+   AX3000 是 `oneshare-proxy_1.0.0-rN_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk`（opkg / ARMv7 / iptables），
    不要互装。
