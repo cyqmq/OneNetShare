@@ -5,7 +5,7 @@
 > | 平台 | 固件/防火墙 | 包 | 目录 |
 > |---|---|---|---|
 > | 斐讯 N1（iStoreOS 25.12.5，aarch64，主路由 + 自带 Wi-Fi） | apk + fw4/nftables | `oneshare-proxy_1.0.0-r4_istoreos25.12_fw4-nftables.apk` | `n1/deploy.md` |
-> | Redmi AX3000（IPQ5018 ARMv7，OpenWrt 21.02.7，主路由） | opkg + fw3/iptables | `oneshare-proxy_1.0.0-r5_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk` | `ax3000/deploy.md` |
+> | Redmi AX3000（IPQ5018 ARMv7，OpenWrt 21.02.7，主路由） | opkg + fw3/iptables | `oneshare-proxy_1.0.0-r6_owrt21.02.7_fw3-iptables_arm_cortex-a7_neon-vfpv4.ipk` | `ax3000/deploy.md` |
 >
 > 两者共用同一个 proxy 内核（透明代理/防检测/esurfing 自动登录+监控/健康检查/诊断导出/管理页
 > :18090/LuCI 页面），区别只在打包与防火墙规则实现（nft 链 vs iptables 链）与二进制架构

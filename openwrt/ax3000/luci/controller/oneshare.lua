@@ -2,10 +2,10 @@
 -- 只加一个「服务 → OneNetShare」页面：显示运行状态 / 健康检查 / 最近日志 / 当前配置，
 -- 并提供「重启服务」和「健康检查纯文本」两个入口。
 --
--- 注意：不使用 require "nixio.fs"。部分 21.02 / 定制固件的 nixio 未提供 fs 子模块
--- （fs 返回 nil），会让整个 LuCI 菜单加载时报
---   attempt to index upvalue 'fs' (a nil value)
--- 并导致 LuCI 后台所有页面 500。这里只用 Lua 标准库 io / os，彻底去掉 nixio 依赖。
+-- 注意：本文件不使用 nixio（只用 Lua 标准库 io / os），且 index() 内不引用任何本文件的 local。
+-- 原因：OpenWrt 21.02 LuCI 会把各控制器 index 函数 string.dump 成字节码缓存到
+-- /tmp/luci-indexcache.*.lua，还原后 upvalue（模块 local，如 fs / file_exists / BIN）
+-- 都会变成 nil，导致整个 LuCI 后台报 "attempt to index/call upvalue ... (a nil value)" 500。
 module("luci.controller.oneshare", package.seeall)
 
 local http = require "luci.http"
@@ -44,10 +44,20 @@ local function run(cmd)
 	return data
 end
 
+-- ⚠️ 重要：OpenWrt 21.02 LuCI 的 dispatcher.createindex() 会把这个 index 函数用
+-- string.dump() 序列化成字节码缓存到 /tmp/luci-indexcache.*.lua，下次请求直接
+-- loadstring 还原并调用。字节码不会保存 upvalue 的值，还原后本文件顶部所有
+-- local（BIN、file_exists、CFG 等 upvalue）都会变成 nil！
+-- 所以 index() 里只能访问全局（entry / call / _ / io / require 等，由 dispatcher 的
+-- scope 提供），绝不能引用本文件里的 local 变量或 local 函数。
+-- 其余 action_* 函数由 dispatcher 通过 require(模块) 直接取，不走字节码缓存，可正常用 local。
 function index()
-	if not file_exists(BIN) then
+	local f = io.open("/usr/bin/oneshare-proxy", "r")
+	if not f then
 		return
 	end
+	f:close()
+
 	entry({"admin", "services", "oneshare"}, call("action_page"), _("OneNetShare"), 60).leaf = true
 	entry({"admin", "services", "oneshare", "restart"}, call("action_restart")).leaf = true
 	entry({"admin", "services", "oneshare", "health"}, call("action_health")).leaf = true
